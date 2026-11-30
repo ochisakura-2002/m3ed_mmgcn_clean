@@ -1,0 +1,6 @@
+schema: ct_multidag_e1_arm_v1
+arm: A0
+enabled: true
+seed: 100
+epochs: 30
+test: HOLD

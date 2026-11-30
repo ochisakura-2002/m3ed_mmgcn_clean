@@ -1,0 +1,12 @@
+task: MERC_E1_INTEGRATED_METHOD_IMPLEMENTATION_001
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+seed: 100
+arms: [A0, A, B0, B]
+epochs: 30
+steps_per_epoch: 7
+new_optimizer_updates: 840
+baseline: certified_d0
+output:
+  root: outputs
+  experiment_group: merc_e1_integrated_method_001
+test: HOLD

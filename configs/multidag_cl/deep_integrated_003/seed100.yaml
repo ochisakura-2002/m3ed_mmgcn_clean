@@ -1,0 +1,26 @@
+schema: deep_integrated_003_recipe_v1
+task: MERC_DEEP_INTEGRATED_003_IMPLEMENTATION_001
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+arms:
+  W-Track: {encoder: width128, interaction: none, graph: track, auxiliary: false}
+  N0-Track: {encoder: asymmetric_residual, interaction: additive, graph: track, auxiliary: true}
+  P-Track: {encoder: asymmetric_residual, interaction: product, graph: track, auxiliary: true}
+  P-Original: {encoder: asymmetric_residual, interaction: product, graph: original, auxiliary: true}
+training:
+  seed: 100
+  epochs: 30
+  steps_per_epoch: 7
+  batch_size: 16
+  optimizer: AdamW
+  learning_rate: 0.0005
+  betas: [0.9, 0.999]
+  eps: 0.000001
+  weight_decay: 0.0
+  foreach: false
+  gradient_clip: 5.0
+  curriculum: false
+  scheduler: null
+  dtype: float32
+  auxiliary_weights: {T: 0.1, AV: 0.1}
+output: {root: outputs, experiment_group: merc_deep_integrated_003}
+test: HOLD

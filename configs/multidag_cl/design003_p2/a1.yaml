@@ -1,0 +1,16 @@
+schema: merc_design003_p2_a1_r2
+task: MERC_DESIGN_003_P2_IMPLEMENTATION_001
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+source_recipe: configs/multidag_cl/deep_integrated_003/seed100.yaml
+arms:
+  P2: [G1, L1]
+  G1L0: [G1, L0]
+  G0L1: [G0, L1]
+  RMS-only: [RMS, L0]
+  P2-Add: [ADD, L1]
+seed: 100
+epochs: 30
+steps_per_epoch: 7
+total_updates: 1050
+output_group: merc_design003_p2_a1
+test: HOLD

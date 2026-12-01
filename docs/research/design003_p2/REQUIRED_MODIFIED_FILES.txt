@@ -1,0 +1,14 @@
+configs/multidag_cl/design003_p2/a1.yaml
+models/experimental/multidag_cl_p2.py
+scripts/runtime/multidag_cl_design003_p2/runtime.py
+scripts/runtime/multidag_cl_design003_p2/history.py
+scripts/runtime/multidag_cl_design003_p2/preflight.py
+scripts/analysis/models/multidag_cl/design003_p2_analysis.py
+scripts/workflows/benchmarks/run_merc_design003_p2.py
+tests/models/multidag_cl/design003_p2/test_p2.py
+tests/models/multidag_cl/design003_p2/exercise_cli.py
+docs/research/design003_p2/REQUIRED_MODIFIED_FILES.txt
+docs/research/design003_p2/IMPLEMENTATION_REPORT.md
+docs/research/design003_p2/TEST_REPORT.md
+docs/research/design003_p2/RUNBOOK.md
+docs/research/design003_p2/TASK_STATE.yaml

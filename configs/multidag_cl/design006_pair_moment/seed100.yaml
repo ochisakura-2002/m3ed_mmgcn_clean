@@ -1,0 +1,12 @@
+schema: merc_design006_pm_recipe_v1
+task: MERC_DESIGN_006_PAIR_MOMENT_IMPLEMENTATION_001
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+source_recipe: configs/multidag_cl/deep_integrated_003/seed100.yaml
+arm: PM
+pair_moment_enabled: true
+seed: 100
+epochs: 30
+steps_per_epoch: 7
+total_updates: 210
+output_group: merc_design006_pair_moment
+test: HOLD

@@ -1,0 +1,14 @@
+configs/multidag_cl/design006_pair_moment/seed100.yaml
+docs/research/design006_pair_moment/IMPLEMENTATION_REPORT.md
+docs/research/design006_pair_moment/INTERFACE_CONTRACT.md
+docs/research/design006_pair_moment/REQUIRED_MODIFIED_FILES.txt
+docs/research/design006_pair_moment/RUNBOOK.md
+docs/research/design006_pair_moment/TASK_STATE.yaml
+models/experimental/multidag_cl_design006_pair_moment.py
+scripts/analysis/models/multidag_cl/design006_pair_moment_analysis.py
+scripts/analysis/models/multidag_cl/design006_pair_moment_plots.py
+scripts/runtime/multidag_cl_design006_pair_moment/preflight.py
+scripts/runtime/multidag_cl_design006_pair_moment/runtime.py
+scripts/workflows/benchmarks/run_merc_design006_pair_moment.py
+tests/models/multidag_cl/design006_pair_moment/test_model.py
+tests/models/multidag_cl/design006_pair_moment/test_workflow.py

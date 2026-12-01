@@ -1,0 +1,29 @@
+TASK_ID: MERC_DESIGN_006_PAIR_MOMENT_IMPLEMENTATION_001
+TASK_TYPE: implementation
+WORKSTREAM: MULTIDAG
+DESIGN_REVIEW: ACCEPTED_WITH_REVISIONS
+BASE_HEAD: 55474c661ffea83a4547b204e56334fcdbe39170
+BRANCH: feat/multidag-cl-paper-reimplementation
+SOURCE_OF_TRUTH:
+  - MERC_DESIGN_006_PAIR_MOMENT_IMPLEMENTATION_001_20261201.md
+  - docs/workflows/MERC_CODEX_WORK_STANDARD_V1_0_20261128.md
+BASELINE_IDENTITY: P-Track seed100, formal certificate pending
+AUTHORIZED_ACTIONS: [isolated_candidate_source, CPU_synthetic, readonly_history_identity, review_zip]
+FORBIDDEN_ACTIONS: [git_write, real_preflight, formal_training, real_Train_Dev_training, Test_access, historical_retrain, dependency_install, frozen_source_change]
+REQUIRED_MODIFIED_FILES: docs/research/design006_pair_moment/REQUIRED_MODIFIED_FILES.txt
+UNRELATED_DIRTY_FILES: review_evidence/git_initial_status.txt
+EXPECTED_INTERFACES: [batch_train_eval, deploy_step, workflow_cli, plot_ready_archive]
+EXPECTED_EXECUTION_PATHS: [plan, source-manifest, history-check, smoke, preflight, run, status, resume-training, resume-analysis, collect, verify]
+DATA_VISIBILITY: synthetic_only_locally
+TEST: HOLD
+TEST_ACCESS_COUNT: 0
+LOCAL_IMPLEMENTATION: PASS
+REMOTE_PREFLIGHT: PENDING_AUTHORIZATION
+FORMAL_TRAINING: PENDING_PREFLIGHT_REVIEW
+FORMAL_OPTIMIZER_UPDATES_PERFORMED: 0
+PLANNED_FORMAL_ARMS: [PM]
+PLANNED_FORMAL_SEED: 100
+PLANNED_FORMAL_EPOCHS: 30
+PLANNED_TOTAL_UPDATES: 210
+ACCEPTANCE: [cpu_model_and_equations, cpu_two_epoch_transaction_and_recovery, sha_verified_archive, frozen_source_identity]
+STOP_RULE: formal identity, numerical or resource mismatch requires review before proceeding

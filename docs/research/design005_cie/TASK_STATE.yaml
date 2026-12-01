@@ -1,0 +1,40 @@
+TASK_ID: MERC_DESIGN_005_CIE_IMPLEMENTATION_001
+WORKSTREAM: MULTIDAG
+SOURCE_BASE: bc8eaf7e4a78a888934bd916f78f282cb6325135
+SOURCE_IDENTITY: PASS
+INTERFACE_CONTRACT: PASS
+LOCAL_UNIT_TEST: PASS
+LOCAL_INTEGRATION_TEST: PASS
+LOCAL_IMPLEMENTATION: PASS
+SYNTHETIC_CPU:
+  BATCH: cie_review_final
+  EPOCHS: 2
+  UPDATES: 2
+  TRAINING: COMPLETE
+  ANALYSIS_EXPORT: COMPLETE
+  ANALYSIS_BUNDLE: PASS
+  PLOT_READY: YES
+REAL_HISTORY_ASSET: REMOTE_REQUIRED
+SYNC: PENDING
+REMOTE_PREFLIGHT: PENDING
+TRAINING: NOT_STARTED
+FORMAL_UPDATES: 0
+ANALYSIS_EXPORT: PENDING
+ANALYSIS_BUNDLE: PENDING
+PLOT_READY: NO
+SCIENTIFIC_VERDICT: PENDING
+TEST: HOLD
+ISSUES:
+  - ID: CIE-001
+    STATUS: RESOLVED_LOCAL
+    EVIDENCE: Model moved outside the frozen F0 guard scope after a real history-reader regression.
+  - ID: CIE-002
+    STATUS: REMOTE_REQUIRED
+    EVIDENCE: Both contract P archives are unavailable locally. Fusion outer SHA matched.
+  - ID: CIE-003
+    STATUS: REMOTE_REQUIRED
+    EVIDENCE: CUDA numerical and resource checks need the certified V100 environment and Train/Dev projection.
+  - ID: CIE-004
+    STATUS: OPEN
+    EVIDENCE: Independent experiment return specification was absent from the inspected contract and repository locations.
+NEXT_AUTHORIZED_ACTION: User review of the local implementation and review bundle.

@@ -1,0 +1,13 @@
+configs/multidag_cl/design005_cie/seed100.yaml
+docs/research/design005_cie/IMPLEMENTATION_REPORT.md
+docs/research/design005_cie/REQUIRED_MODIFIED_FILES.txt
+docs/research/design005_cie/RUNBOOK.md
+docs/research/design005_cie/TASK_STATE.yaml
+docs/research/design005_cie/TEST_REPORT.md
+models/experimental/multidag_cl_design005_cie.py
+scripts/analysis/models/multidag_cl/design005_cie_analysis.py
+scripts/runtime/multidag_cl_design005_cie/preflight.py
+scripts/runtime/multidag_cl_design005_cie/runtime.py
+scripts/workflows/benchmarks/run_merc_design005_cie.py
+tests/models/multidag_cl/design005_cie/test_cie_model.py
+tests/models/multidag_cl/design005_cie/test_cie_workflow.py

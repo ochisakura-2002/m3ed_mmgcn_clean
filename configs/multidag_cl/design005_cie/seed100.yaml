@@ -1,0 +1,12 @@
+schema: merc_design005_cie_recipe_v1
+task: MERC_DESIGN_005_CIE_IMPLEMENTATION_001
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+source_recipe: configs/multidag_cl/deep_integrated_003/seed100.yaml
+arm: CIE
+cie_enabled: true
+seed: 100
+epochs: 30
+steps_per_epoch: 7
+total_updates: 210
+output_group: merc_design005_cie
+test: HOLD

@@ -1,0 +1,13 @@
+schema: merc_design007_ecml_recipe_v1
+task: MERC_DESIGN_007_ECML_IMPLEMENTATION_001
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+source_recipe: configs/multidag_cl/deep_integrated_003/seed100.yaml
+arm: A1
+ecml_enabled: true
+condition_weight: 0.2
+seed: 100
+epochs: 30
+steps_per_epoch: 7
+total_updates: 210
+output_group: merc_design007_ecml
+test: HOLD

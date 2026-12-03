@@ -13,6 +13,7 @@ import torch
 from models.multidag_cl.deep_integrated_003.model import PRODUCT
 from scripts.analysis.models.multidag_cl.deep_integrated_003_multiseed_analysis import verify as verify_paired
 from scripts.analysis.models.multidag_cl.e1_analysis import _endpoint
+from scripts.analysis.models.multidag_cl.post_ph.internal_protocol import metadata as turn_metadata
 from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import (
     ASSET, MODEL_MANIFEST, PROJECTION_MANIFEST, SPLITS, load_projected_train_dev,
     validate_hold, validate_population,
@@ -178,6 +179,26 @@ def archive_evidence(seed100_archive, paired_archive):
     }
 
 
+def protocol_a_actor_overlap(datasets):
+    """Authenticate actual turn speakers, not the dialogue filename's F/M prefix."""
+    require(set(datasets) == set(SPLITS), "expected Train/Dev actor views only")
+    actors = {}
+    for split, dataset in datasets.items():
+        actors[split] = set()
+        for row in dataset.rows.values():
+            if row["split"] != split:
+                continue
+            turn = turn_metadata(row["utterance_id"], row["dialogue_id"])
+            require(turn["speaker"] == row["speaker"], "Protocol A turn speaker differs")
+            actors[split].add(turn["speaker_id"])
+    expected = {"Ses04F", "Ses04M"}
+    overlap = actors["train"] & actors["dev"]
+    require(actors["dev"] == expected and overlap == expected,
+            f"Protocol A actor overlap differs: train={sorted(actors['train'])}, "
+            f"dev={sorted(actors['dev'])}, overlap={sorted(overlap)}")
+    return sorted(overlap)
+
+
 def historical_inputs(seed100_archive, paired_archive, projection):
     projection = Path(projection)
     require(projection.resolve() == PROJECTION.resolve(), "expected the registered Train/Dev projection")
@@ -194,11 +215,8 @@ def historical_inputs(seed100_archive, paired_archive, projection):
             "projection digest or row order differs")
     datasets, data_identity = load_projected_train_dev(projection, source)
     population = validate_population(datasets, source, splits=SPLITS)
-    actors = {}
-    for split, dataset in datasets.items():
-        actors[split] = {row["utterance_id"][:6] for row in dataset.rows.values() if row["split"] == split}
-    require(actors["train"] & actors["dev"] == {"Ses04F", "Ses04M"}, "Protocol A actor overlap differs")
-    report.update(projection=data_identity, population=population, actor_overlap=sorted(actors["train"] & actors["dev"]),
+    overlap = protocol_a_actor_overlap(datasets)
+    report.update(projection=data_identity, population=population, actor_overlap=overlap,
                   projection_provenance=_checked(provenance, before))
     return datasets["dev"], tapes, runs, report
 

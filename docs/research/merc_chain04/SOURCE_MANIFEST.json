@@ -396,8 +396,8 @@
       "sha256_lf": "b4627639826a3141c6f4499df3436b4ce818c33e181d433e04fbf8e3f397cba8"
     },
     "scripts/runtime/multidag_cl_chain04/history.py": {
-      "bytes_lf": 13319,
-      "sha256_lf": "001ec4f26bc0b45f3a8fb03e8d0845365c1cf1d82e6cf299efb5f8602bc474ba"
+      "bytes_lf": 14106,
+      "sha256_lf": "8b5872dd0f762e8ce99399c609621b5156f5ab9c84e95c2fb64d33cf8973534c"
     },
     "scripts/runtime/multidag_cl_chain04/integration.py": {
       "bytes_lf": 13145,
@@ -596,8 +596,8 @@
       "sha256_lf": "11b8d20405e6cd564f40c6801fb553bf7e5492d0dc4cd621f5c5c63e3d1f5e4a"
     },
     "tests/models/multidag_cl/deep_integrated_003/chain04_contract_checks.py": {
-      "bytes_lf": 5754,
-      "sha256_lf": "c949223943a1b7176943bdec86695de8772bc47a82429e1626040a2c3c9ce85a"
+      "bytes_lf": 6823,
+      "sha256_lf": "1f43c6db8bbe36f72eed54551711ebe8a47994c7fe1856ad08082306387682ff"
     },
     "utils/__init__.py": {
       "bytes_lf": 0,

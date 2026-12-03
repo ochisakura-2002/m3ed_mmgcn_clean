@@ -111,3 +111,26 @@ def test_prediction_certifier_on_synthetic_980_key_dev_population():
     assert blocked["deployment_status"] == "BLOCKED_BY_HISTORICAL_DENSE"
     assert blocked["historical_dense"]["all"]["outside"] == 6
     assert blocked["historical_dense"]["argmax_changes"] == 0
+
+
+
+def test_protocol_a_actor_overlap_uses_turn_speaker_not_dialogue_prefix():
+    from types import SimpleNamespace
+    from scripts.runtime.multidag_cl_chain04.history import protocol_a_actor_overlap
+
+    def row(dialogue, speaker, split):
+        return {"utterance_id": f"{dialogue}_{speaker}000", "dialogue_id": dialogue,
+                "speaker": speaker, "split": split}
+
+    rows = [row("Ses04F_impro01", s, "train") for s in "FM"] + [
+        row("Ses04M_impro02", s, "dev") for s in "FM"]
+    views = {s: SimpleNamespace(rows={r["utterance_id"]: r for r in rows}) for s in ("train", "dev")}
+    assert protocol_a_actor_overlap(views) == ["Ses04F", "Ses04M"]
+    # Old prefix logic would find no overlap at all for these two dialogues.
+    rows[1]["speaker"] = "F"
+    with pytest.raises(ValueError, match="turn speaker differs"):
+        protocol_a_actor_overlap(views)
+    rows[1]["speaker"] = "M"
+    del views["train"].rows[rows[1]["utterance_id"]]
+    with pytest.raises(ValueError, match="actor overlap differs"):
+        protocol_a_actor_overlap(views)

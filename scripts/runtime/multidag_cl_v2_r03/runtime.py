@@ -60,10 +60,17 @@ def check_update(step, *, enabled, expected_support=None):
 
 
 class Runtime(CandidateRuntime):
+    candidate, schema = ARM, SCHEMA
+    add_history_objective = staticmethod(add_objective)
+    history_statistics = staticmethod(pair_statistics)
+    validate_update = staticmethod(check_update)
+    auxiliary_defaults = {'reference_ce': 0.0, 'same_hinge': 0.0}
+    statistics_field = 'history_margin'
+
     def __init__(self, datasets, *, experiment, data_identity, git_head, synthetic, enabled,
                  reference=None, support=None):
         if type(enabled) is not bool or (not synthetic and (not enabled or reference is None or len(support or ()) != UPDATES)):
-            raise ValueError('formal V2-R03 requires its enabled recipe, V1 and complete static support')
+            raise ValueError(f'formal {self.candidate} requires its enabled recipe, V1 and complete static support')
         super().__init__(PRODUCT, datasets, experiment=experiment, data_identity=data_identity, git_head=git_head,
                          device='cpu' if synthetic else 'cuda:0', synthetic=synthetic,
                          historical_pairing=reference.paired['pairing'] if reference else None)
@@ -74,7 +81,7 @@ class Runtime(CandidateRuntime):
 
     @property
     def identity(self):
-        return {**super().identity, 'schema': f'{SCHEMA}_checkpoint_v1', 'candidate': ARM,
+        return {**super().identity, 'schema': f'{self.schema}_checkpoint_v1', 'candidate': self.candidate,
                 'history_margin_enabled': self.enabled}
 
     def train_step(self, batch):
@@ -97,8 +104,8 @@ class Runtime(CandidateRuntime):
         if self.formal_train_dev and len(set(counts.values())) != 1:
             raise ValueError('formal main/Text/AV support differs')
         speakers = batch['speaker_ids_int'].to(self.device)
-        pair = add_objective(losses, self.model, output, speakers, labels, output.mask, counts['hard_ce'])
-        stats = pair_statistics(pair)
+        view = self.add_history_objective(losses, self.model, output, speakers, labels, output.mask, counts['hard_ce'])
+        stats = self.history_statistics(view)
         expected = self.support[index] if self.support is not None else None
         if expected is not None and (expected['dialogue_ids'] != list(batch['dialogue_ids']) or
                                      expected['batch_sha256'] != json_identity(list(zip(batch['dialogue_ids'], batch['utterance_ids']))) or
@@ -110,10 +117,10 @@ class Runtime(CandidateRuntime):
         clip = TRAINING['gradient_clip']
         norm = float(torch.nn.utils.clip_grad_norm_(self.training_parameters(), clip, error_if_nonfinite=True))
         record = {'step': index + 1, 'valid_targets': counts['hard_ce'], 'denominators': counts,
-                  'reference_ce': 0.0, 'same_hinge': 0.0, **{key: float(value.detach()) for key, value in losses.items()},
-                  'history_margin': stats, 'gradient_norm': norm, 'clipped': norm > clip, 'dropout': calls,
+                  **self.auxiliary_defaults, **{key: float(value.detach()) for key, value in losses.items()},
+                  self.statistics_field: stats, 'gradient_norm': norm, 'clipped': norm > clip, 'dropout': calls,
                   'rng_before_sha256': before, 'rng_after_sha256': after}
-        check_update(record, enabled=True, expected_support=expected['support'] if expected is not None else None)
+        self.validate_update(record, enabled=True, expected_support=expected['support'] if expected is not None else None)
         self.optimizer.step()
         if self.device.type == 'cuda':
             torch.cuda.synchronize(self.device)
@@ -134,8 +141,8 @@ class Runtime(CandidateRuntime):
         for epoch in checkpoint['history']:
             for step in epoch['steps']:
                 index = step['step'] - 1
-                check_update(step, enabled=self.enabled,
-                             expected_support=self.support[index]['support'] if self.support is not None else None)
+                self.validate_update(step, enabled=self.enabled,
+                                     expected_support=self.support[index]['support'] if self.support is not None else None)
                 if step['rng_before_sha256'] != previous or (self.reference_rng is not None and step_rng(step) != self.reference_rng[index]):
                     raise ValueError('checkpoint update RNG chain differs')
                 previous = step['rng_after_sha256']

@@ -1,0 +1,27 @@
+schema: multidag_cl_v2_r03_bce_recipe_v1
+task: R2-ATTRIBUTION-003
+arm: V2-R03-BCE
+enabled: true
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+protocol_b: NOT_RUN
+test: HOLD
+training:
+  seed: 100
+  epochs: 30
+  steps_per_epoch: 7
+  total_updates: 210
+  batch_size: 16
+  optimizer: AdamW
+  learning_rate: 0.0005
+  betas: [0.9, 0.999]
+  eps: 0.000001
+  weight_decay: 0.0
+  foreach: false
+  gradient_clip: 5.0
+  curriculum: false
+  scheduler: null
+  dtype: float32
+  dropout: 0.4
+  auxiliary_weights: {T: 0.1, AV: 0.1}
+base_view_ce: {reference_weight: 0.10}
+output: {root: outputs, experiment_date: null, experiment_group: merc_v2_r03_bce}

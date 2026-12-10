@@ -41,19 +41,20 @@ def git(*args):
     return subprocess.check_output(['git', '--no-optional-locks', *args], cwd=ROOT, text=True).strip()
 
 
-def source_identity(args, recipe, *, formal):
+def source_identity(args, recipe, *, formal, batch_type=None):
+    batch_type = batch_type or Batch
     head = git('rev-parse', 'HEAD')
     if formal:
         if not recipe['enabled'] or args.approved_head != head:
             raise ValueError('formal execution needs the enabled recipe and the approved full HEAD')
         subprocess.run([sys.executable, '-B', str(GUARD), 'multidag'], cwd=ROOT, stdout=sys.stderr, check=True)
     files = source_hashes(ROOT, (Path(__file__).resolve(), args.config.resolve(), GUARD, V1_CONFIG,
-                                ROOT / F0_CONFIG, ROOT / CONFIG_DIR / 'fold_identities.json'))
+                                ROOT / F0_CONFIG, ROOT / CONFIG_DIR / 'fold_identities.json', *batch_type.extra_source_files))
     if formal:
         paths = sorted(files)
         if set(git('ls-files', '--', *paths).splitlines()) != set(paths) or git('diff', '--name-only', 'HEAD', '--', *paths):
             raise ValueError('formal source closure must match the approved tracked HEAD')
-    return {**HOLD, 'schema': f'{SCHEMA}_source_v1', 'task': TASK, 'git_head': head, 'files_sha256': files,
+    return {**HOLD, 'schema': f'{batch_type.schema}_source_v1', 'task': batch_type.task, 'git_head': head, 'files_sha256': files,
             'recipe': recipe, 'mode': 'formal' if formal else 'synthetic', 'date': args.experiment_date,
             'batch_id': args.batch_id}
 
@@ -69,6 +70,33 @@ def history(args):
 
 
 class Batch:
+    task, arm, schema, group = TASK, ARM, SCHEMA, GROUP
+    config, synthetic_root, run_prefix = CONFIG, SYNTHETIC_ROOT, 'v2_r03_s100'
+    load_recipe = staticmethod(load_recipe)
+    extra_source_files = ()
+
+    @staticmethod
+    def add_history_arguments(parser):
+        pass
+
+    @staticmethod
+    def history_status(args):
+        return load_reference(args.paired_archive, args.original_archive)[0]
+
+    @staticmethod
+    def qualify(*args, **kwargs):
+        return qualification(*args, **kwargs)
+
+    @staticmethod
+    def verify_archive(archive):
+        return verify(archive)
+
+    def export_archive(self, *args, **kwargs):
+        return export(*args, **kwargs)
+
+    def structure_record(self, reference):
+        return structure(self.args.projection_dir, reference)
+
     def __init__(self, args, paths, identity):
         self.args, self.paths, self.identity = args, paths, identity
         self.manifest = paths.manifest_root
@@ -103,7 +131,7 @@ class Batch:
 
     def real_structure(self):
         reference = history(self.args)
-        payload = structure(self.args.projection_dir, reference)
+        payload = self.structure_record(reference)
         digest = self.write_receipt('structure', payload)
         self.commit('structure_passed', structure_sha256=digest)
         return {'status': 'PASS', 'structure_sha256': digest, 'support': payload['support'],
@@ -112,7 +140,7 @@ class Batch:
     def formal_structure(self):
         reference = history(self.args)
         receipt = self.read_receipt('structure', self.state['structure_sha256'])
-        current = structure(self.args.projection_dir, reference)
+        current = self.structure_record(reference)
         if any(current[key] != receipt[key] for key in current):
             raise ValueError('current history, projection or Train support differs from static preflight')
         return reference, receipt
@@ -126,8 +154,8 @@ class Batch:
         initialization = _v1_initialization(training_rng_identity(device))
         if json_identity(initialization) != json_identity(reference.paired['p']['initialization']):
             raise ValueError('initialization and first-update RNG differ from V1')
-        probes = qualification(device, max_length=receipt['max_train_length'], resources=True, output_path=self.manifest,
-                               first_update=(receipt['batches'][0], reference.paired['rng_chain'][0]))
+        probes = self.qualify(device, max_length=receipt['max_train_length'], resources=True, output_path=self.manifest,
+                              first_update=(receipt['batches'][0], reference.paired['rng_chain'][0]))
         if json_identity(training_rng_identity(device)) != json_identity(initialization['first_update_rng']):
             raise ValueError('GPU probes advanced the frozen shared RNG')
         digest = self.write_receipt('preflight', {'mode': 'formal', 'structure_sha256': self.state['structure_sha256'],
@@ -137,12 +165,16 @@ class Batch:
         return {'status': 'PASS', 'preflight_sha256': digest, 'receipt': str(self.manifest / 'preflight.json')}
 
     def runtime(self, datasets, run_identity, reference=None, support=None):
-        experiment = {**HOLD, 'task': TASK, 'arm': ARM, 'seed': 100, 'batch_id': self.identity['batch_id'],
+        experiment = {**HOLD, 'task': self.task, 'arm': self.arm, 'seed': 100, 'batch_id': self.identity['batch_id'],
                       'experiment_date': self.identity['date'], 'mode': self.identity['mode'],
                       'prepared_sha256': json_identity(run_identity)}
-        return Runtime(datasets, experiment=experiment, data_identity=run_identity['data_identity'],
-                       git_head=self.identity['git_head'], synthetic=self.args.synthetic,
-                       enabled=self.identity['recipe']['enabled'], reference=reference, support=support)
+        return self.make_runtime(datasets, experiment=experiment, data_identity=run_identity['data_identity'],
+                                 git_head=self.identity['git_head'], synthetic=self.args.synthetic,
+                                 enabled=self.identity['recipe']['enabled'], reference=reference, support=support)
+
+    @staticmethod
+    def make_runtime(*args, **kwargs):
+        return Runtime(*args, **kwargs)
 
     def prepare_synthetic(self, epochs, *, fresh):
         torch.set_num_threads(1)
@@ -158,7 +190,7 @@ class Batch:
         support = static_support(dialogues, tape['train'], formal=False)
         runtime.support = support['batches'] if runtime.enabled else None
         if fresh:
-            probes = (qualification(torch.device('cpu')) if runtime.enabled else
+            probes = (self.qualify(torch.device('cpu')) if runtime.enabled else
                       {'deployment': deployment_probe(runtime.model), 'optimizer_updates': 0, 'real_inferences': 0})
             digest = self.write_receipt('preflight', {'mode': 'synthetic', 'initialization': runtime.initialization,
                 'sampler_sha256': json_identity(tape), 'static_support_sha256': json_identity(support), 'probes': probes})
@@ -207,7 +239,7 @@ class Batch:
         with batch_lock(self.manifest / '.lock'):
             self.in_training = False
             if action in ('smoke', 'real-structure-preflight'):
-                self.state = {**HOLD, 'schema': f'{SCHEMA}_batch_v1', 'task': TASK, 'source_sha256': self.source_sha,
+                self.state = {**HOLD, 'schema': f'{self.schema}_batch_v1', 'task': self.task, 'source_sha256': self.source_sha,
                               'git_head': self.identity['git_head'], 'mode': self.identity['mode'], 'date': self.identity['date'],
                               'batch_id': self.identity['batch_id']}
                 self.commit('synthetic_preflight' if fresh else 'structure_running')
@@ -229,7 +261,7 @@ class Batch:
                 if action == 'gpu-preflight':
                     return self.gpu_preflight()
                 if action == 'collect':
-                    checked = verify(self.archive)
+                    checked = self.verify_archive(self.archive)
                     if checked != self.state['archive']:
                         raise ValueError('archive differs from the committed batch')
                     return {'archive_path': str(self.archive), **checked}
@@ -262,9 +294,9 @@ class Batch:
                 return {'status': 'TRAINING_PAUSED', 'committed_epoch': stop}
         self.commit('analysis')
         result = read_completed(runtime, self.run, epochs=epochs)
-        checked = export(self.analysis, self.archive, result, dev=runtime.dataset('dev'), expected=entries['dev'],
-                         identity=identity, preflight=receipt, tape=tape, support=support, reference=reference,
-                         deployment=lambda: deployment_probe(runtime.model))
+        checked = self.export_archive(self.analysis, self.archive, result, dev=runtime.dataset('dev'), expected=entries['dev'],
+                                      identity=identity, preflight=receipt, tape=tape, support=support, reference=reference,
+                                      deployment=lambda: deployment_probe(runtime.model))
         self.commit('complete', archive=checked, classification=checked['classification'])
         return {'archive_path': str(self.archive), **checked}
 
@@ -275,8 +307,8 @@ def sha(value):
     return value
 
 
-def parse(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def parse(argv=None, *, batch_type=Batch, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     subs = parser.add_subparsers(dest='action', required=True)
     for name in ('plan', 'history-check', 'real-structure-preflight', 'gpu-preflight', 'smoke', 'run',
                  'resume-training', 'resume-analysis', 'status', 'collect', 'verify'):
@@ -284,13 +316,14 @@ def parse(argv=None):
         if name == 'verify':
             cmd.add_argument('archive', type=Path)
             continue
-        cmd.add_argument('--config', type=Path, default=CONFIG)
+        cmd.add_argument('--config', type=Path, default=batch_type.config)
         if name == 'plan':
             continue
         if name in ('history-check', 'real-structure-preflight', 'gpu-preflight', 'run', 'resume-training', 'resume-analysis'):
             cmd.add_argument('--original-archive', type=Path, default=ROOT / HISTORY_ORIGINAL)
             cmd.add_argument('--paired-archive', type=Path, default=ROOT / HISTORY_PAIRED)
             cmd.add_argument('--projection-dir', type=Path, default=ROOT / PROJECTION)
+            batch_type.add_history_arguments(cmd)
         if name == 'history-check':
             continue
         cmd.add_argument('--experiment-date', required=True)
@@ -299,7 +332,7 @@ def parse(argv=None):
         if name in ('resume-training', 'resume-analysis', 'status', 'collect'):
             cmd.add_argument('--synthetic', action='store_true')
         if name in ('smoke', 'resume-training', 'resume-analysis', 'status', 'collect'):
-            cmd.add_argument('--synthetic-root', type=Path, default=SYNTHETIC_ROOT)
+            cmd.add_argument('--synthetic-root', type=Path, default=batch_type.synthetic_root)
         if name in ('real-structure-preflight', 'gpu-preflight', 'run', 'resume-training', 'resume-analysis', 'collect'):
             cmd.add_argument('--approved-head')
         if name in ('real-structure-preflight', 'gpu-preflight'):
@@ -336,30 +369,30 @@ def error_status(error):
     return 'ENGINEERING_ERROR'
 
 
-def main(argv=None):
-    args = parse(argv)
+def main(argv=None, *, batch_type=Batch, description=__doc__):
+    args = parse(argv, batch_type=batch_type, description=description)
     try:
         if args.action == 'verify':
-            result = verify(args.archive)
+            result = batch_type.verify_archive(args.archive)
         else:
-            recipe = load_recipe(args.config)
+            recipe = batch_type.load_recipe(args.config)
             if args.action == 'plan':
                 result = {**HOLD, 'status': 'PLANNED_ONLY', 'recipe': recipe, 'formal_updates': UPDATES,
                           'train_deploy_parameters': PARAMETERS[PRODUCT], 'new_train_deploy_parameters': [0, 0],
                           'new_deployment_macs': 0, 'formal_training': 'REQUIRES_SEPARATE_APPROVAL'}
             elif args.action == 'history-check':
-                result, _ = load_reference(args.paired_archive, args.original_archive)
+                result = batch_type.history_status(args)
             else:
                 args.experiment_date = resolve_experiment_date(args.experiment_date, config=recipe)
                 paths = resolve_output_paths(output_base=args.synthetic_root if args.synthetic else ROOT / recipe['output']['root'],
-                    experiment_date=args.experiment_date, experiment_group=GROUP + ('_synthetic' if args.synthetic else ''),
-                    batch_id=args.batch_id, run_id=f'v2_r03_s100_{args.batch_id}')
+                    experiment_date=args.experiment_date, experiment_group=batch_type.group + ('_synthetic' if args.synthetic else ''),
+                    batch_id=args.batch_id, run_id=f'{batch_type.run_prefix}_{args.batch_id}')
                 if args.action == 'status':
                     result = read_json(paths.manifest_root / 'state.json')
                     validate_hold(result)
                 else:
-                    identity = source_identity(args, recipe, formal=not args.synthetic)
-                    result = Batch(args, paths, identity).execute()
+                    identity = source_identity(args, recipe, formal=not args.synthetic, batch_type=batch_type)
+                    result = batch_type(args, paths, identity).execute()
         print(canonical(result))
         return 3 if result.get('status') == 'ASSET_UNAVAILABLE' else 0
     except (Exception, KeyboardInterrupt) as error:

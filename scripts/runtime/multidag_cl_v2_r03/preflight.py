@@ -117,7 +117,7 @@ def structure(projection_dir, reference):
             'history': reference.receipt, 'optimizer_updates': 0, 'real_inferences': 0}
 
 
-def resource_probe(model, max_length, *, batch_size, repeats, warmup):
+def resource_probe(model, max_length, *, batch_size, repeats, warmup, add_history_objective=add_objective):
     device = next(model.parameters()).device
     cuda = device.type == 'cuda'
     synchronize = (lambda: torch.cuda.synchronize(device)) if cuda else (lambda: None)
@@ -145,7 +145,7 @@ def resource_probe(model, max_length, *, batch_size, repeats, warmup):
                 raise ValueError('resource probe changed the main Dropout call')
             ce, n = masked_cross_entropy(output.logits_ta, labels, output.mask)
             losses, _ = objectives(output, labels, ce)
-            pair = add_objective(losses, model, output, inputs['speaker_ids_int'], labels, output.mask, n) if enabled else None
+            pair = add_history_objective(losses, model, output, inputs['speaker_ids_int'], labels, output.mask, n) if enabled else None
             if pair is not None:
                 participating = pair.labels.numel()
             synchronize()
@@ -170,7 +170,7 @@ def resource_probe(model, max_length, *, batch_size, repeats, warmup):
 
 
 @torch.no_grad()
-def first_update_signature(model, first_batch, expected):
+def first_update_signature(model, first_batch, expected, *, add_history_objective=add_objective):
     """Use synthetic values with the historical padded first-update dimensions."""
     device = next(model.parameters()).device
     shape = (len(first_batch['dialogue_ids']), first_batch['max_length'])
@@ -189,7 +189,7 @@ def first_update_signature(model, first_batch, expected):
             if enabled:
                 main, n = masked_cross_entropy(output.logits_ta, labels, output.mask)
                 losses, _ = objectives(output, labels, main)
-                add_objective(losses, model, output, inputs['speaker_ids_int'], labels, output.mask, n)
+                add_history_objective(losses, model, output, inputs['speaker_ids_int'], labels, output.mask, n)
             if training_rng_identity(device) != after_full:
                 raise ValueError('first-update auxiliary signature advanced the original RNG')
             records.append([before, json_identity(after_full), calls])
@@ -198,20 +198,23 @@ def first_update_signature(model, first_batch, expected):
     return {'status': 'PASS', 'padded_shape': list(shape), 'signature': records[0], 'full_logits_exact': True}
 
 
-def qualification(device, *, max_length=16, resources=False, output_path=None, first_update=None):
+def qualification(device, *, max_length=16, resources=False, output_path=None, first_update=None,
+                  add_history_objective=add_objective, numerics=numerical_qualification, gradients=gradient_qualification):
     cuda = device.type == 'cuda'
     with torch.random.fork_rng(devices=[device.index or 0] if cuda else []):
         model = DeepIntegrated003(PRODUCT).to(device)
-        first = first_update_signature(model, *first_update) if first_update is not None else None
-        math = numerical_qualification(model, fixture(device, lengths=(max(8, max_length), 7, 3)))
-        gradient = gradient_qualification(model, fixture(device, lengths=(9, 7)))
+        first = (first_update_signature(model, *first_update, add_history_objective=add_history_objective)
+                 if first_update is not None else None)
+        math = numerics(model, fixture(device, lengths=(max(8, max_length), 7, 3)))
+        gradient = gradients(model, fixture(device, lengths=(9, 7)))
         deployment = deployment_probe(model)
         resource = None
         if resources:
             if not cuda:
                 raise ValueError('real resource qualification requires CUDA')
             free, total = torch.cuda.mem_get_info(device)
-            resource = resource_probe(model, max_length, batch_size=16, repeats=5, warmup=2)
+            resource = resource_probe(model, max_length, batch_size=16, repeats=5, warmup=2,
+                                      add_history_objective=add_history_objective)
             adamw_bytes = 2 * 4 * PARAMETERS[PRODUCT][0]
             disk_free = disk_usage(output_path).free
             resource.update(adamw_state_estimate_bytes=adamw_bytes, cuda_free_before_bytes=free,

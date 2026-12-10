@@ -1,0 +1,15 @@
+configs/multidag_cl/v2_r03_bce/seed100.yaml
+docs/research/r2_attribution_003/GIT_WHITELIST.txt
+docs/research/r2_attribution_003/IMPLEMENTATION_REPORT.md
+docs/research/r2_attribution_003/RUNBOOK.md
+scripts/analysis/models/multidag_cl/v2_r03_analysis.py
+scripts/analysis/models/multidag_cl/v2_r03_bce_analysis.py
+scripts/runtime/multidag_cl_v2_r03/preflight.py
+scripts/runtime/multidag_cl_v2_r03/runtime.py
+scripts/runtime/multidag_cl_v2_r03_bce/history.py
+scripts/runtime/multidag_cl_v2_r03_bce/qualification.py
+scripts/runtime/multidag_cl_v2_r03_bce/runtime.py
+scripts/runtime/multidag_cl_v2_r03_bce/spec.py
+scripts/workflows/benchmarks/run_merc_v2_r03.py
+scripts/workflows/benchmarks/run_merc_v2_r03_bce.py
+tests/models/multidag_cl/v2_r03_bce/test_attribution.py

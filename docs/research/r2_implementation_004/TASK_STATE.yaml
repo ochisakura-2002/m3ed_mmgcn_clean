@@ -1,0 +1,29 @@
+TASK_ID: R2-IMPLEMENTATION-004
+WORKSTREAM: MULTIDAG
+BASELINE_HEAD: be6faf129bc22ec47ee106fca0d71f4be5091acd
+BASELINE_IDENTITY: DESIGN_003 P-Track + L0, seed 100
+SOURCE_OF_TRUTH:
+  - R2-RESEARCH-004_HANDOFF.zip (ec421b2d0956de7b9276c3bac689af100126c03a0995f6ef6c1dff700843d2b3)
+  - R2-IMPLEMENTATION-004 user contract
+  - Frozen V1 and CHAIN04 source
+AUTHORIZED_ACTIONS: [local implementation, CPU synthetic training and qualification, remote preflight preparation]
+FORBIDDEN_ACTIONS: [real inference, real training, remote execution, Test access, Git writes]
+REQUIRED_MODIFIED_FILES:
+  - models/multidag_cl/v2_r04/model.py
+  - configs/multidag_cl/v2_r04/seed100.yaml
+  - scripts/runtime/multidag_cl_v2_r04/
+  - scripts/workflows/benchmarks/run_merc_v2_r04.py
+  - scripts/analysis/models/multidag_cl/v2_r04_analysis.py
+  - tests/models/multidag_cl/v2_r04/
+  - docs/research/r2_implementation_004/
+DATA_VISIBILITY: synthetic_train_dev_only
+TEST: HOLD
+LOCAL_CPU_MATH_AND_MANDATORY_ONLINE: PASS
+SYNTHETIC_ON_OFF_AND_RECOVERY: PASS
+CPU_STEP_P95_REVIEW: MIXED_MEASUREMENTS
+FORMAL_HISTORY_LOCAL: ASSET_UNAVAILABLE
+REMOTE_PREFLIGHT: PREPARED_PENDING_APPROVAL
+FORMAL_PROTOCOL_A: PENDING_APPROVAL
+ACCEPTANCE: [independent mathematics, initialization and gradients, online parity, resource evidence,
+  synthetic ON and OFF, recovery, failure gates, archive verification]
+STOP_RULE: stop after the handoff for independent scientific and implementation review

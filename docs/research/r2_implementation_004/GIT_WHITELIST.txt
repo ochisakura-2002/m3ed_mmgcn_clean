@@ -1,0 +1,16 @@
+configs/multidag_cl/v2_r04/seed100.yaml
+models/multidag_cl/v2_r04/model.py
+scripts/runtime/multidag_cl_v2_r04/online.py
+scripts/runtime/multidag_cl_v2_r04/qualification.py
+scripts/runtime/multidag_cl_v2_r04/resources.py
+scripts/runtime/multidag_cl_v2_r04/runtime.py
+scripts/runtime/multidag_cl_v2_r04/spec.py
+scripts/analysis/models/multidag_cl/v2_r04_analysis.py
+scripts/workflows/benchmarks/run_merc_v2_r04.py
+tests/models/multidag_cl/v2_r04/test_contract.py
+tests/models/multidag_cl/v2_r04/test_r04_workflow.py
+docs/research/r2_implementation_004/TASK_STATE.yaml
+docs/research/r2_implementation_004/IMPLEMENTATION_REPORT.md
+docs/research/r2_implementation_004/TEST_AND_RESOURCE_REPORT.md
+docs/research/r2_implementation_004/RUNBOOK.md
+docs/research/r2_implementation_004/GIT_WHITELIST.txt

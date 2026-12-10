@@ -1,0 +1,8 @@
+schema: merc_v1_nested_session_v1
+enabled: true
+model: DESIGN_003_P_Track_L0
+seed: 100
+inner_updates: [30, 60, 90, 120, 150]
+synthetic_inner_updates: [1, 2, 3, 4, 5]
+bootstrap: {resamples: 2000, seed: 7100}
+test: HOLD

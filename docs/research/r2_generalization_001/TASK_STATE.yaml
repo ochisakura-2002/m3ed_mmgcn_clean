@@ -1,0 +1,30 @@
+TASK_ID: R2-GENERALIZATION-001
+TASK_TYPE: implementation
+WORKSTREAM: MULTIDAG
+START_HEAD: 83d02117ea3bc38e5ce027ac694795b7c0d7b6b4
+AUTHORIZED_ACTIONS: [local_design, isolated_implementation, synthetic_cpu, handoff]
+FORBIDDEN_ACTIONS: [real_training, real_inference, test_access, frozen_model_edit, remote_sync, commit, push]
+SOURCE_OF_TRUTH: [user_task, frozen_DESIGN_003_source, certified_Train_Dev_projection, G0_train_population]
+BASELINE_IDENTITY: DESIGN_003 P-Track plus L0
+DATA_VISIBILITY: original_train_only_for_protocol_b
+TEST: HOLD
+REQUIRED_MODIFIED_FILES:
+  - configs/multidag_cl/r2_generalization_001/protocol_b.yaml
+  - scripts/workflows/benchmarks/run_merc_r2_generalization_001.py
+  - scripts/runtime/multidag_cl_protocol_b/protocol.py
+  - scripts/runtime/multidag_cl_protocol_b/training.py
+  - scripts/runtime/multidag_cl_protocol_b/diagnostics.py
+  - scripts/analysis/models/multidag_cl/protocol_b_analysis.py
+  - tests/models/multidag_cl/test_r2_generalization_001.py
+  - docs/research/r2_generalization_001
+UNRELATED_DIRTY_FILES: see UNRELATED_DIRTY_FILES.txt
+EXPECTED_INTERFACES: [DeepIntegrated003, objectives, certified_projection, CurriculumRuntime, collate, batch_lock]
+EXPECTED_EXECUTION_PATHS: [plan, split-preflight, gpu-preflight, run-inner, lock-budget, run-outer-fit, evaluate-and-diagnose, resume, status, collect, verify]
+ACCEPTANCE: [nested_roles, shared_trajectory, update_lock, historical_decomposition, modality_mask, oof, recovery, archive]
+STOP_RULE: [hand_off_after_local_validation, stop_formal_execution_until_separate_authorization, test_hold]
+LOCAL_IMPLEMENTATION_STATUS: PASS_SYNTHETIC_CPU
+SCIENTIFIC_CONTRACT_STATUS: DEFINED_FOR_REVIEW
+REAL_DATA_PREFLIGHT_STATUS: REMOTE_REQUIRED
+FORMAL_TRAINING_AUTHORIZATION: NOT_AUTHORIZED
+OUTER_EVALUATION_STATUS: SYNTHETIC_PASS_REAL_NOT_RUN
+DIAGNOSTIC_STATUS: SYNTHETIC_PASS_REAL_NOT_RUN

@@ -1,0 +1,15 @@
+configs/multidag_cl/r2_generalization_001/protocol_b.yaml
+docs/research/r2_generalization_001/00_EXECUTIVE_SUMMARY.md
+docs/research/r2_generalization_001/01_SCIENTIFIC_CONTRACT.md
+docs/research/r2_generalization_001/IMPLEMENTATION_REPORT.md
+docs/research/r2_generalization_001/REQUIRED_MODIFIED_FILES.txt
+docs/research/r2_generalization_001/RUNBOOK.md
+docs/research/r2_generalization_001/TASK_STATE.yaml
+docs/research/r2_generalization_001/TEST_REPORT.md
+docs/research/r2_generalization_001/UNRELATED_DIRTY_FILES.txt
+scripts/analysis/models/multidag_cl/protocol_b_analysis.py
+scripts/runtime/multidag_cl_protocol_b/diagnostics.py
+scripts/runtime/multidag_cl_protocol_b/protocol.py
+scripts/runtime/multidag_cl_protocol_b/training.py
+scripts/workflows/benchmarks/run_merc_r2_generalization_001.py
+tests/models/multidag_cl/test_r2_generalization_001.py

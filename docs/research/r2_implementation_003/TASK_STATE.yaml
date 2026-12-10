@@ -1,0 +1,14 @@
+task: R2-IMPLEMENTATION-003
+type: implementation
+workstream: MULTIDAG
+baseline_head: eebc1feec6a6cedd53748d8b4ad6b05e6a592420
+baseline: DESIGN_003 P-Track + L0
+candidate: V2-R03
+sources: [user_frozen_contract, R2_RESEARCH_003, frozen_V1, Protocol_B_diagnostics, R02_CS_lifecycle]
+authorized: [local_source, synthetic_cpu, static_contract, remote_preflight_preparation, handoff]
+forbidden: [remote_execution, real_training, real_inference, test_access, git_writes]
+test: HOLD
+protocol_a: primary_performance
+protocol_b: diagnostic_and_mechanism
+acceptance: [isolated_gradients, fp64_reference, off_equivalence, synthetic_cli_and_resume, verified_handoff]
+stop_rule: preserve_failed_evidence_and_refer_science_or_identity_conflicts_for_review

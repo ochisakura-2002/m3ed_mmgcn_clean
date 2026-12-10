@@ -1,0 +1,32 @@
+schema: multidag_cl_v2_r02_cs_recipe_v1
+task: R2-IMPLEMENTATION-002
+arm: V2-R02-CS
+enabled: true
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+protocol_b: DEFERRED
+test: HOLD
+training:
+  seed: 100
+  epochs: 30
+  steps_per_epoch: 7
+  total_updates: 210
+  batch_size: 16
+  optimizer: AdamW
+  learning_rate: 0.0005
+  betas: [0.9, 0.999]
+  eps: 0.000001
+  weight_decay: 0.0
+  foreach: false
+  gradient_clip: 5.0
+  curriculum: false
+  scheduler: null
+  dtype: float32
+  dropout: 0.4
+  auxiliary_weights: {T: 0.1, AV: 0.1}
+cross_session:
+  weight: 0.2
+  seeds: {pairing: 10000201, lambda: 10000202, dropout: 10000203}
+output:
+  root: outputs
+  experiment_date: null
+  experiment_group: merc_v2_r02_cs

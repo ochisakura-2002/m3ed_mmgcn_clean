@@ -1,0 +1,16 @@
+configs/experimental/v2_r05/seed100.yaml
+docs/research/r2_implementation_005/GIT_WHITELIST.txt
+docs/research/r2_implementation_005/IMPLEMENTATION_REPORT.md
+docs/research/r2_implementation_005/RUNBOOK.md
+docs/research/r2_implementation_005/TASK_STATE.yaml
+docs/research/r2_implementation_005/TEST_REPORT.md
+models/experimental/v2_r05/model.py
+models/experimental/v2_r05/online.py
+scripts/analysis/models/multidag_cl/v2_r05_analysis.py
+scripts/runtime/multidag_cl_v2_r05/history.py
+scripts/runtime/multidag_cl_v2_r05/qualification.py
+scripts/runtime/multidag_cl_v2_r05/resources.py
+scripts/runtime/multidag_cl_v2_r05/runtime.py
+scripts/runtime/multidag_cl_v2_r05/spec.py
+scripts/workflows/benchmarks/run_merc_v2_r05.py
+tests/models/experimental/v2_r05/test_r05.py

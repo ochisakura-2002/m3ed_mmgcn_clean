@@ -1,0 +1,27 @@
+schema: multidag_cl_v2_r05_recipe_v1
+task: R2-IMPLEMENTATION-005
+arm: V2-R05
+enabled: true
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+protocol_b: DIAGNOSTIC_AND_MECHANISM_ONLY
+test: HOLD
+training:
+  seed: 100
+  epochs: 30
+  steps_per_epoch: 7
+  total_updates: 210
+  batch_size: 16
+  optimizer: AdamW
+  learning_rate: 0.0005
+  betas: [0.9, 0.999]
+  eps: 0.000001
+  weight_decay: 0.0
+  foreach: false
+  gradient_clip: 5.0
+  curriculum: false
+  scheduler: null
+  dtype: float32
+  dropout: 0.4
+  auxiliary_weights: {T: 0.1, AV: 0.1}
+transport: {rate: 0.25, current_ce_weight: 0.25, initialization_seed: 100000505}
+output: {root: outputs, experiment_date: null, experiment_group: merc_v2_r05}

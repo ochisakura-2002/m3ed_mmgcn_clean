@@ -1,0 +1,32 @@
+task: R2-DIAGNOSIS-IMPLEMENTATION-005
+schema: merc_r2_paired_probe_v1
+enabled: true
+approved_base: c35f900297272f739eed06b8c5e4e355c3545ae6
+research_sha256: 6fb32756666f0b1f9e9fda98ff93030a853f6e9548464d9f206119f58ffd7d85
+protocol_b:
+  head: eebc1feec6a6cedd53748d8b4ad6b05e6a592420
+  archive: outputs/20261210/merc_r2_generalization_001/analysis/batches/r2_generalization_v1_seed100_01.zip
+  sha256: 6702a7ecaab09f6ccc93737e9406133e4adc483745a1c39dd9e6598173505632
+  run_dir: outputs/20261210/merc_r2_generalization_001/runs/r2_generalization_v1_seed100_01
+  step: 30
+projection:
+  directory: ../data/IEMOCAP/asymmetric_merc_v1/tav_train_dev_projection_v1
+  sha256:
+    train_dev_tav.pkl: a9f23d0fb2b59abf156222a93e29896a203cf4948908ec3bbbb99cf37744c466
+    model_input_manifest.csv: 9a474e94539154ba4ed72a17b6815c07b9e7b5c12605d71a5e63900744366c43
+    train_dev_provenance.json: e66dca7bcbceffe15df66f58c31129404144ea80054867efa674a69810f8ac3c
+labels: [hap, sad, neu, ang, exc, fru]
+arms:
+  T1024: [T]
+  TAV2948: [T, A, V]
+  pT160: [pT]
+  pTAV320: [pT, pA, pV]
+block_dimensions: {T: 1024, A: 1582, V: 342, pT: 160, pA: 96, pV: 64}
+scale_floor: 1.0e-8
+lambda: {primary: 0.001, sensitivity: 0.0001}
+solver: {maxiter: 300, maxfun: 1000, maxls: 30, ftol: 1.0e-13, gtol: 1.0e-8}
+gradient_limit: 1.0e-6
+bootstrap: {resamples: 2000, seed: 7100}
+thresholds_pp: {stable: 0.5, small: 0.5, class_pair: 1.0}
+low_support: 20
+test: HOLD

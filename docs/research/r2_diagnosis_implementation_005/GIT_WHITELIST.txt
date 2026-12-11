@@ -1,0 +1,14 @@
+configs/benchmarks/ablations/merc_r2_diagnosis_005/probe.yaml
+docs/research/r2_diagnosis_implementation_005/03_PAIRED_PROBE_PROTOCOL.md
+docs/research/r2_diagnosis_implementation_005/04_POPULATION_LEAKAGE_PROVENANCE.md
+docs/research/r2_diagnosis_implementation_005/05_BUDGET_AND_DECISION.md
+docs/research/r2_diagnosis_implementation_005/GIT_WHITELIST.txt
+docs/research/r2_diagnosis_implementation_005/IMPLEMENTATION_REPORT.md
+docs/research/r2_diagnosis_implementation_005/RUNBOOK.md
+docs/research/r2_diagnosis_implementation_005/TEST_REPORT.md
+scripts/diagnostics/experiments/merc_r2_diagnosis_005/__init__.py
+scripts/diagnostics/experiments/merc_r2_diagnosis_005/__main__.py
+scripts/diagnostics/experiments/merc_r2_diagnosis_005/analysis.py
+scripts/diagnostics/experiments/merc_r2_diagnosis_005/assets.py
+scripts/diagnostics/experiments/merc_r2_diagnosis_005/probe.py
+tests/experiments/test_merc_r2_diagnosis_005.py

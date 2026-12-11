@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from models.multidag_cl.v2_r04.model import PRIVATE_SEED, RANK
+from models.experimental.v2_r04.model import PRIVATE_SEED, RANK
 from scripts.runtime.multidag_cl_deep_integrated_003.spec import TRAINING
 from scripts.runtime.multidag_cl_fusion.original_dev_alignment import PROTOCOL, ROOT
 from scripts.runtime.multidag_cl_ta_v0.formal import json_identity

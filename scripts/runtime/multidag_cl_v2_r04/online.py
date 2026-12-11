@@ -6,7 +6,7 @@ from typing import Optional
 import torch
 
 from models.experimental.multidag_cl_design007_ecml import DeploymentOutput, TrackDeployment, coefficients, readout
-from models.multidag_cl.v2_r04.model import PRIVATE_WIDTH, Condition, R04, exclusive_prefix
+from models.experimental.v2_r04.model import PRIVATE_WIDTH, Condition, R04, exclusive_prefix
 from scripts.runtime.multidag_cl_chain04.integration import (
     Evidence, PTrack, StreamState, _batch_evidence, _options, _tensor, block_support,
 )

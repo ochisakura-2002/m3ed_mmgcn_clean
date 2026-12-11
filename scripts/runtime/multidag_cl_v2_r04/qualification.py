@@ -8,7 +8,7 @@ from torch.nn import functional as F
 
 from models.experimental.multidag_cl_design007_ecml import ATOL, RTOL
 from models.multidag_cl.deep_integrated_003.model import PRODUCT, DeepIntegrated003
-from models.multidag_cl.v2_r04.model import J_NAMES, NEW_NAMES, PARAMETERS, P_NAMES, PRIVATE_SEED, R04
+from models.experimental.v2_r04.model import J_NAMES, NEW_NAMES, PARAMETERS, P_NAMES, PRIVATE_SEED, R04
 from models.multidag_cl.graph_core_variants.common import row_operator
 from scripts.runtime.multidag_cl_chain04.checks import compare_paths, difference, fixed_h0, step_rows
 from scripts.runtime.multidag_cl_chain04.integration import FEATURES, MAX_ID

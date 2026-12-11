@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from models.multidag_cl.deep_integrated_003.model import DeepIntegrated003
-from models.multidag_cl.v2_r04.model import ADDED_PARAMETERS, PARAMETERS, R04, build_model
+from models.experimental.v2_r04.model import ADDED_PARAMETERS, PARAMETERS, R04, build_model
 from scripts.runtime.multidag_cl_chain04.integration import PTrack
 from scripts.runtime.multidag_cl_v2_r04.online import build_interface
 from scripts.runtime.multidag_cl_v2_r04.qualification import (

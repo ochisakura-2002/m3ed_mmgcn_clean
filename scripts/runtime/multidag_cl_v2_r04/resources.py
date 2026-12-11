@@ -8,7 +8,7 @@ from time import perf_counter
 import torch
 
 from models.multidag_cl.deep_integrated_003.model import PRODUCT, DeepIntegrated003
-from models.multidag_cl.v2_r04.model import NEW_NAMES, R04
+from models.experimental.v2_r04.model import NEW_NAMES, R04
 from scripts.runtime.multidag_cl_chain04.checks import step_rows
 from scripts.runtime.multidag_cl_chain04.synthetic import fixture
 from scripts.runtime.multidag_cl_deep_integrated_003.runtime import objectives

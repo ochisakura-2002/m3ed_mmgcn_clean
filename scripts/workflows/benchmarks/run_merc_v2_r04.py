@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 from models.multidag_cl.deep_integrated_003.model import PRODUCT
-from models.multidag_cl.v2_r04.model import ADDED_PARAMETERS, PARAMETERS
+from models.experimental.v2_r04.model import ADDED_PARAMETERS, PARAMETERS
 from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import HOLD, validate_hold
 from scripts.analysis.models.multidag_cl.v2_r04_analysis import export, verify
 from scripts.runtime.multidag_cl_deep_integrated_003.spec import PARAMETERS as V1_PARAMETERS

@@ -6,7 +6,7 @@ from time import perf_counter
 import torch
 
 from models.multidag_cl.deep_integrated_003.model import PRODUCT
-from models.multidag_cl.v2_r04.model import NEW_NAMES, PARAMETERS, PRIVATE_SEED, R04
+from models.experimental.v2_r04.model import NEW_NAMES, PARAMETERS, PRIVATE_SEED, R04
 from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import validate_hold
 from scripts.runtime.multidag_cl_deep_integrated_003.runtime import CandidateRuntime, objectives, observe_dropout, read_completed
 from scripts.runtime.multidag_cl_e1.runtime import _epoch_identity, _state_identity

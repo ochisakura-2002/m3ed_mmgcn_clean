@@ -9,7 +9,7 @@ SOURCE_OF_TRUTH:
 AUTHORIZED_ACTIONS: [local implementation, CPU synthetic training and qualification, remote preflight preparation]
 FORBIDDEN_ACTIONS: [real inference, real training, remote execution, Test access, Git writes]
 REQUIRED_MODIFIED_FILES:
-  - models/multidag_cl/v2_r04/model.py
+  - models/experimental/v2_r04/model.py
   - configs/multidag_cl/v2_r04/seed100.yaml
   - scripts/runtime/multidag_cl_v2_r04/
   - scripts/workflows/benchmarks/run_merc_v2_r04.py

@@ -1,5 +1,5 @@
 configs/multidag_cl/v2_r04/seed100.yaml
-models/multidag_cl/v2_r04/model.py
+models/experimental/v2_r04/model.py
 scripts/runtime/multidag_cl_v2_r04/online.py
 scripts/runtime/multidag_cl_v2_r04/qualification.py
 scripts/runtime/multidag_cl_v2_r04/resources.py

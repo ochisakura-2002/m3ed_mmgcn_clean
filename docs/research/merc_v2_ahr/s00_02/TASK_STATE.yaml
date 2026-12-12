@@ -1,0 +1,74 @@
+task_id: MERC-AHR-S00-02
+workstream: MULTIDAG
+executor: Astra
+head: 15c3b5672f562f16e53b3703322d8a106cb3fc77
+parent: MERC-AHR-S00-01_HANDOFF.zip
+parent_sha256: 050eadbcb90a99d4bfa82cc84dc34135f11efa070baaf950aefddd26d4166179
+status: NUMERICAL_HOLD
+scope: LOCAL_CPU_SYNTHETIC_ONLY
+budget_real: 0
+calendar_repeats: 0
+V1: FROZEN
+V2: NOT_ESTABLISHED
+R06_DCR: PAUSED_UNFIXED_UNTRAINED
+S01: NOT_AUTHORIZED
+test_policy: HOLD
+decision: STOP_FOR_GPT_ENGINEERING_REVIEW
+candidate: AHR v1 only
+ordered_CPU: REJECTED_ISOLATED_EVAL_ONLY
+default_path: S00-01_UNCHANGED
+S00_01_files_preserved: 46
+workstream_guard: PASS
+git_writes: 0
+training_changes: 0
+baseline_recheck: V1_NATIVE_AND_MATCHED_SHELL
+formal_authorization: false
+remote_executions: 0
+raw_manifest: WINDOWS_RAW_REJECTED_UBUNTU_REMOTE_REQUIRED
+real_data_forwards: 0
+real_checkpoints: 0
+real_training: 0
+synthetic_single_update_controls: 5
+synthetic_update_exposures: 225
+synthetic_training: S00_01_COMMITTED_REUSED
+synthetic_analysis: S00_01_PUBLISHED_REUSED
+online_qualification: NUMERICAL_HOLD
+deploy_permission: false
+counters:
+  test_loader_built: 0
+  test_labels_inspected: 0
+  test_forward_count: 0
+  test_evaluation_count: 0
+  test_checkpoint_selection_count: 0
+mandatory_gate:
+  exit: 2
+  evidence: 75878ab3c3181dbe0632ab1ba8e9cebb1dc39cad070b0161ce131e0bb04cd76b
+  baseline:
+    blockers:
+    - 'initial/dev1: step.normalized'
+    - 'synthetic_Best/dev1: step.normalized'
+    online_qualification: NUMERICAL_HOLD
+    raw_prefix_outside: 0
+    raw_status: WARN
+    raw_step_outside: 48642
+    raw_stress_outside: 44251
+  candidate:
+    blockers:
+    - 'initial/synthetic_dev_5_t1: step.normalized'
+    - 'initial/synthetic_dev_5_t2: step.normalized'
+    - 'initial/synthetic_dev_5_t3: step.normalized'
+    - 'synthetic_Best/synthetic_dev_3_t1: step.normalized'
+    - 'synthetic_Best/synthetic_dev_3_t2: step.normalized'
+    - 'synthetic_Best/synthetic_dev_3_t3: step.normalized'
+    online_qualification: NUMERICAL_HOLD
+    raw_prefix_outside: 164
+    raw_status: WARN
+    raw_step_outside: 7410
+    raw_stress_outside: 44251
+new_repo_sources:
+- scripts/runtime/multidag_cl_v2_ahr/numerical_trace.py
+- scripts/runtime/multidag_cl_v2_ahr/numerical_gate.py
+- tests/models/multidag_cl/v2_ahr/test_numerical_gate.py
+- models/experimental/v2_ahr/ordered_step.py
+docs: docs/research/merc_v2_ahr/s00_02
+targeted_regression: 47 passed, 0 failed, 0 skipped

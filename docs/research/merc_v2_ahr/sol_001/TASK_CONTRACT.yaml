@@ -1,0 +1,13 @@
+TASK_ID: MERC-AHR-SOL-001
+WORKSTREAM: MULTIDAG
+TASK_TYPE: implementation
+BASELINE_IDENTITY: 15c3b5672f562f16e53b3703322d8a106cb3fc77
+SOURCE_OF_TRUTH: [user_SOL_001, user_V100_platform_addendum, Astra_04_05_06_08, S00_01, S00_02]
+AUTHORIZED_ACTIONS: [source, local_synthetic, static_checks, handoff]
+FORBIDDEN_ACTIONS: [real_inputs, real_checkpoints, remote, git_writes, test, ordered_cpu_research]
+REQUIRED_MODIFIED_FILES: [new_AHR_runtime_and_workflow, new_V100_gate, new_analysis, three_arm_configs, focused_tests, SOL_evidence]
+EXPECTED_EXECUTION_PATHS: [frozen_train_dev_adapter, synthetic_lifecycle, native_dense_scan_step, arm_approval, sealed_archive]
+DATA_VISIBILITY: SYNTHETIC_ONLY
+TEST: HOLD
+ACCEPTANCE: [independent_verdicts, cumulative_source_closure, handoff_zip]
+STOP_RULE: return_for_GPT_review

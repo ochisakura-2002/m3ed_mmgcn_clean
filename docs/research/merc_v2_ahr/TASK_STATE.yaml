@@ -1,0 +1,105 @@
+TASK_ID: MERC-AHR-S00-01
+TASK_TYPE: implementation
+EXECUTOR: Astra
+WORKSTREAM: MULTIDAG
+BASE_HEAD: 15c3b5672f562f16e53b3703322d8a106cb3fc77
+SOURCE_OF_TRUTH:
+- MERC-ASTRA-TOPLEVEL-001/04
+- '05'
+- '06'
+- 08/S00
+- GPT-S00-supplement
+BASELINE_IDENTITY: DESIGN_003_P-Track_L0_FROZEN
+V2: NOT_ESTABLISHED
+R06_DCR: PAUSED_UNFIXED_UNTRAINED
+AUTHORIZED_ACTIONS:
+- new_isolated_files
+- cpu_synthetic
+- static_checks
+- handoff
+FORBIDDEN_ACTIONS:
+- real_train
+- real_inference
+- weights
+- projection
+- network
+- remote
+- git_write
+- S01
+DATA_VISIBILITY: SYNTHETIC_ONLY
+TEST: HOLD
+REQUIRED_MODIFIED_FILES:
+- models/experimental/v2_ahr/model.py
+- models/experimental/v2_ahr/online.py
+- configs/multidag_cl/v2_ahr/protocol_a.yaml
+- scripts/runtime/multidag_cl_v2_ahr/spec.py
+- scripts/runtime/multidag_cl_v2_ahr/reference.py
+- scripts/runtime/multidag_cl_v2_ahr/runtime.py
+- scripts/runtime/multidag_cl_v2_ahr/qualification.py
+- scripts/workflows/benchmarks/run_merc_v2_ahr.py
+- scripts/analysis/models/multidag_cl/v2_ahr_analysis.py
+- tests/models/multidag_cl/v2_ahr/test_math.py
+- tests/models/multidag_cl/v2_ahr/test_online.py
+- tests/models/multidag_cl/v2_ahr/test_runtime.py
+- tests/models/multidag_cl/v2_ahr/test_archive.py
+- docs/research/merc_v2_ahr/
+UNRELATED_DIRTY_FILES: UNRELATED_DIRTY_FILES.txt
+EXPECTED_INTERFACES:
+- CandidateOutput
+- Dense
+- Scan
+- Step
+- CandidateRuntime
+- train_arm
+EXPECTED_EXECUTION_PATHS:
+- plan
+- synthetic_qualification
+- preflight
+- run
+- resume-training
+- analyze
+- resume-analysis
+- verify
+- collect
+- replot
+ACCEPTANCE:
+- frozen_source
+- one_dropout
+- paired_gradient
+- causal_equivalence
+- replay
+- failure_gates
+STOP_RULE:
+- guard_failure
+- scientific_drift
+- S00_handoff
+STATUS: DELIVERED_FOR_GPT_REVIEW
+S00: ENGINEERING_IMPLEMENTED_NUMERICAL_HOLD
+PARENT_SHA256: 24cc83fbfc04656dd41cebdca4b94e8297ad093f2feb54f02d5e08c38cdba486
+PARENT_SHA256SUMS_SHA256: a86b1922feb7681422a966e3745bf9362e06e2d9ab54eb083686c37e71e61662
+APPROVED_DESIGN: AHR v1 Anchored History Readout
+S01: NOT_AUTHORIZED
+NUMERICAL_STATUS: HOLD_NORMALIZED_STATE
+RAW: FAIL_WINDOWS_CRLF_REMOTE_REQUIRED
+ACTUAL_MODEL: Astra
+TEST_COUNTERS:
+  test_loader_built: 0
+  test_labels_inspected: 0
+  test_forward_count: 0
+  test_evaluation_count: 0
+  test_checkpoint_selection_count: 0
+TRAINING_REAL: 0
+INFERENCE_REAL: 0
+REAL_CHECKPOINT_LOADS: 0
+REMOTE_EXECUTIONS: 0
+GIT_WRITES: 0
+BASELINE: V1 FROZEN
+RESEARCH_SELECTION: NONE
+BUDGET: BUDGET.csv
+EVIDENCE:
+- CHECKS.json
+- TEST_REPORT.md
+- CALENDAR_RECHECK.json
+- STATE_RECHECK.json
+- ONLINE_GATE.json
+NEXT: STOP_WAIT_GPT_ENGINEERING_REVIEW

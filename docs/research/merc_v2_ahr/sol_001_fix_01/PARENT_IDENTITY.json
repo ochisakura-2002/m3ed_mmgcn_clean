@@ -1,0 +1,8 @@
+{
+  "cumulative_base_sources_verified": 181,
+  "parent_hashes_verified": 40,
+  "parent_results_reused_without_training": true,
+  "parent_sha256": "16dd28363b6f54c5285f088e8556be1677fffefaadb665105326a74987284c31",
+  "prior_ahr_source_or_config_total": 25,
+  "scope": "LOCAL_STATIC"
+}

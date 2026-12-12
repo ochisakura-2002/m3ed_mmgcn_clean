@@ -1,0 +1,337 @@
+{
+  "F0_recheck": true,
+  "OFF_replay_masks_sha": "c3fe77286a58311137d9827b95b3ffe6303ea71f57860552780f1f44cdded581",
+  "best_dev_prediction_matches": 50,
+  "best_epoch": 1,
+  "best_history_is_prefix": true,
+  "best_online": [
+    {
+      "native": {
+        "all_native_tensor_bounds_pass": false,
+        "deploy_dense_equal": true,
+        "required_pass": true,
+        "scan": {
+          "argmax_changes": 0,
+          "logits": {
+            "max_absolute": 1.1920928955078125e-07,
+            "max_tolerance_ratio": 0.01947249605347677,
+            "outside": 0,
+            "values": 240
+          },
+          "metadata": {
+            "availability": true,
+            "history_block_available": true,
+            "history_speaker_seen": true,
+            "padding": true,
+            "speaker_ids_int": true,
+            "speaker_slot": true,
+            "valid": true
+          },
+          "numeric": {
+            "current_coeff": {
+              "max_absolute": 0.0,
+              "max_tolerance_ratio": 0.0,
+              "outside": 0,
+              "values": 160
+            },
+            "h0": {
+              "max_absolute": 0.0,
+              "max_tolerance_ratio": 0.0,
+              "outside": 0,
+              "values": 15360
+            },
+            "strict_history": {
+              "max_absolute": 0.0,
+              "max_tolerance_ratio": 0.0,
+              "outside": 0,
+              "values": 122880
+            },
+            "track_states": {
+              "max_absolute": 7.152557373046875e-07,
+              "max_tolerance_ratio": 0.06216706428720984,
+              "outside": 0,
+              "values": 122880
+            }
+          }
+        },
+        "state_storage": [
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          }
+        ],
+        "step": {
+          "argmax_changes": 0,
+          "logits": {
+            "max_absolute": 8.344650268554688e-07,
+            "max_tolerance_ratio": 0.3726064506821083,
+            "outside": 0,
+            "values": 240
+          },
+          "metadata": {
+            "availability": true,
+            "history_block_available": true,
+            "history_speaker_seen": true,
+            "padding": true,
+            "speaker_ids_int": true,
+            "speaker_slot": true,
+            "valid": true
+          },
+          "numeric": {
+            "current_coeff": {
+              "max_absolute": 1.1920928955078125e-07,
+              "max_tolerance_ratio": 0.00851494881860109,
+              "outside": 0,
+              "values": 160
+            },
+            "h0": {
+              "max_absolute": 2.1457672119140625e-06,
+              "max_tolerance_ratio": 1.1569484976998607,
+              "outside": 3,
+              "values": 15360
+            },
+            "strict_history": {
+              "max_absolute": 2.384185791015625e-06,
+              "max_tolerance_ratio": 1.2288929742639076,
+              "outside": 4,
+              "values": 122880
+            },
+            "track_states": {
+              "max_absolute": 2.6226043701171875e-06,
+              "max_tolerance_ratio": 1.3984961207087272,
+              "outside": 8,
+              "values": 122880
+            }
+          }
+        }
+      },
+      "probabilities": {
+        "scan": {
+          "max_absolute": 5.960464477539063e-08,
+          "max_tolerance_ratio": 0.013271581901426972,
+          "outside": 0,
+          "values": 240
+        },
+        "step": {
+          "max_absolute": 2.384185791015625e-07,
+          "max_tolerance_ratio": 0.05751018823951688,
+          "outside": 0,
+          "values": 240
+        }
+      }
+    },
+    {
+      "native": {
+        "all_native_tensor_bounds_pass": true,
+        "deploy_dense_equal": true,
+        "required_pass": true,
+        "scan": {
+          "argmax_changes": 0,
+          "logits": {
+            "max_absolute": 5.960464477539063e-08,
+            "max_tolerance_ratio": 0.013093980148251614,
+            "outside": 0,
+            "values": 60
+          },
+          "metadata": {
+            "availability": true,
+            "history_block_available": true,
+            "history_speaker_seen": true,
+            "padding": true,
+            "speaker_ids_int": true,
+            "speaker_slot": true,
+            "valid": true
+          },
+          "numeric": {
+            "current_coeff": {
+              "max_absolute": 0.0,
+              "max_tolerance_ratio": 0.0,
+              "outside": 0,
+              "values": 40
+            },
+            "h0": {
+              "max_absolute": 0.0,
+              "max_tolerance_ratio": 0.0,
+              "outside": 0,
+              "values": 3840
+            },
+            "strict_history": {
+              "max_absolute": 0.0,
+              "max_tolerance_ratio": 0.0,
+              "outside": 0,
+              "values": 30720
+            },
+            "track_states": {
+              "max_absolute": 7.152557373046875e-07,
+              "max_tolerance_ratio": 0.04322095337989152,
+              "outside": 0,
+              "values": 30720
+            }
+          }
+        },
+        "state_storage": [
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          },
+          {
+            "count_and_ids_python": 136,
+            "sums": 12288,
+            "support": 8
+          }
+        ],
+        "step": {
+          "argmax_changes": 0,
+          "logits": {
+            "max_absolute": 2.980232238769531e-07,
+            "max_tolerance_ratio": 0.11151328128198165,
+            "outside": 0,
+            "values": 60
+          },
+          "metadata": {
+            "availability": true,
+            "history_block_available": true,
+            "history_speaker_seen": true,
+            "padding": true,
+            "speaker_ids_int": true,
+            "speaker_slot": true,
+            "valid": true
+          },
+          "numeric": {
+            "current_coeff": {
+              "max_absolute": 1.1920928955078125e-07,
+              "max_tolerance_ratio": 0.00851494881860109,
+              "outside": 0,
+              "values": 40
+            },
+            "h0": {
+              "max_absolute": 9.5367431640625e-07,
+              "max_tolerance_ratio": 0.21502071121505964,
+              "outside": 0,
+              "values": 3840
+            },
+            "strict_history": {
+              "max_absolute": 1.1920928955078125e-06,
+              "max_tolerance_ratio": 0.1993032041753047,
+              "outside": 0,
+              "values": 30720
+            },
+            "track_states": {
+              "max_absolute": 1.6689300537109375e-06,
+              "max_tolerance_ratio": 0.2366334887755271,
+              "outside": 0,
+              "values": 30720
+            }
+          }
+        }
+      },
+      "probabilities": {
+        "scan": {
+          "max_absolute": 2.9802322387695312e-08,
+          "max_tolerance_ratio": 0.009962787295776435,
+          "outside": 0,
+          "values": 60
+        },
+        "step": {
+          "max_absolute": 5.960464477539063e-08,
+          "max_tolerance_ratio": 0.019545417182612743,
+          "outside": 0,
+          "values": 60
+        }
+      }
+    }
+  ],
+  "common_init_and_sampler_equal": true,
+  "deployment_is_exact_projection": true,
+  "dropout_shapes_rng_before_after_equal": 210,
+  "last_epoch": 30,
+  "loaded_project_files": 143,
+  "scope": "CPU_SYNTHETIC_ONLY"
+}

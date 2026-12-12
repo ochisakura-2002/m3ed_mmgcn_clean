@@ -1,0 +1,120 @@
+python -B -m pytest -v -s --tb=short -p no:cacheprovider tests\models\multidag_cl\v2_ahr\test_math.py tests\models\multidag_cl\v2_ahr\test_online.py tests\models\multidag_cl\v2_ahr\test_archive.py tests\models\multidag_cl\v2_ahr\test_runtime.py::test_options tests\models\multidag_cl\v2_ahr\test_runtime.py::test_off_native_and_rng tests\models\multidag_cl\v2_ahr\test_numerical_gate.py
+============================= test session starts =============================
+platform win32 -- Python 3.9.25, pytest-8.4.2, pluggy-1.6.0 -- E:\Ancona\envs\m3ed_mmgcn\python.exe
+rootdir: E:\MERC\m3ed_mmgcn_clean
+collecting ... collected 47 items
+tests/models/multidag_cl/v2_ahr/test_math.py::test_initialization[100] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_initialization[42] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_initialization[2024] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_initialization[2026] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_initialization[3407] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_fp64_analytic_adjoint_and_central_differences FD_COUNT 186 MAX_ERROR 1.9253483312872688e-10
+PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_cancel_and_legal_path_gradient PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_graph_backward_wiring_and_loss[AHR] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_graph_backward_wiring_and_loss[SKIP] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_graph_backward_wiring_and_loss[LOCAL] PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_fp64_decomposition_zero_history_and_fold PASSED
+tests/models/multidag_cl/v2_ahr/test_math.py::test_strict_schema_fail_closed PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_lengths[lengths0] INTERMEDIATE (1,) scan {}
+INTERMEDIATE (1,) step {}
+PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_lengths[lengths1] INTERMEDIATE (1, 2, 3) scan {}
+INTERMEDIATE (1, 2, 3) step {}
+PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_lengths[lengths2] INTERMEDIATE (128, 13, 6) scan {}
+INTERMEDIATE (128, 13, 6) step {'U': 3, 'C': 3, 'x': 3}
+PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_lengths[lengths3] INTERMEDIATE (384, 128, 17) scan {}
+INTERMEDIATE (384, 128, 17) step {'U': 12, 'C': 12, 'x': 12}
+PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_invariance_and_rejections[AHR] PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_invariance_and_rejections[SKIP] PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_invariance_and_rejections[LOCAL] PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_missing_and_padding PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_stream_stress RAW_WARN 0 15019
+RAW_WARN 1 15221
+RAW_WARN 2 7509
+RAW_WARN 3 6502
+PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_resource_receipt_artificial PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_views_and_relative_ledger SYNTHETIC_LEDGER {'V1': {'metrics': {'00': [16.0, 5.333333333333333], '01': [16.0, 5.12], '10': [16.0, 5.12], '11': [16.0, 5.12]}, 'history': [0.0, -0.21333333333333293], 'moves': {'00-11': {'repair': 0, 'damage': 0, 'changed': 1}, '00-10': {'repair': 0, 'damage': 0, 'changed': 1}, '00-01': {'repair': 0, 'damage': 0, 'changed': 1}, '01-11': {'repair': 0, 'damage': 0, 'changed': 0}, '10-11': {'repair': 0, 'damage': 0, 'changed': 0}}}, 'AHR': {'metrics': {'00': [12.0, 12.218181818181819], '01': [12.0, 12.218181818181819], '10': [12.0, 12.218181818181819], '11': [12.0, 12.218181818181819]}, 'history': [0.0, 0.0], 'moves': {'00-11': {'repair': 0, 'damage': 0, 'changed': 0}, '00-10': {'repair': 0, 'damage': 0, 'changed': 0}, '00-01': {'repair': 0, 'damage': 0, 'changed': 0}, '01-11': {'repair': 0, 'damage': 0, 'changed': 0}, '10-11': {'repair': 0, 'damage': 0, 'changed': 0}}}, 'relative_moves': {'00': {'repair': 3, 'damage': 4, 'changed': 17}, '01': {'repair': 3, 'damage': 4, 'changed': 16}, '10': {'repair': 3, 'damage': 4, 'changed': 16}, '11': {'repair': 3, 'damage': 4, 'changed': 16}}, 'ACC': {'Delta_C': -4.0, 'Delta_H': 0.0, 'Delta_FULL': -4.0, 'identity_error': 0.0}, 'W-F1': {'Delta_C': 6.884848484848486, 'Delta_H': 0.21333333333333293, 'Delta_FULL': 7.098181818181819, 'identity_error': 0.0}}
+PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_one_sided_history[True] PASSED
+tests/models/multidag_cl/v2_ahr/test_online.py::test_one_sided_history[False] PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_freeze_and_raw_boundary PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_fixture_scope PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_path_rejection[../result.json] PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_path_rejection[a/../evil] PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_path_rejection[/etc] PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_path_rejection[c:/d] PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_path_rejection[a\\b] PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_path_rejection[dir/] PASSED
+tests/models/multidag_cl/v2_ahr/test_archive.py::test_missing_duplicate_unexpected PASSED
+tests/models/multidag_cl/v2_ahr/test_runtime.py::test_options usage: __main__.py [-h] --batch-id BATCH_ID --synthetic
+                   [--arm {OFF,AHR,SKIP,LOCAL}] [--profile {tiny,calendar}]
+                   [--authorize {preflight,training,analysis}]
+                   [--receipt RECEIPT] [--resume-sha RESUME_SHA]
+                   [--result-sha RESULT_SHA]
+                   {plan,preflight,run,status,resume-training,analyze,resume-analysis,collect,verify,replot}
+__main__.py: error: unrecognized arguments: --real
+usage: __main__.py [-h] --batch-id BATCH_ID --synthetic
+                   [--arm {OFF,AHR,SKIP,LOCAL}] [--profile {tiny,calendar}]
+                   [--authorize {preflight,training,analysis}]
+                   [--receipt RECEIPT] [--resume-sha RESUME_SHA]
+                   [--result-sha RESULT_SHA]
+                   {plan,preflight,run,status,resume-training,analyze,resume-analysis,collect,verify,replot}
+__main__.py: error: unrecognized arguments: --split other
+usage: __main__.py [-h] --batch-id BATCH_ID --synthetic
+                   [--arm {OFF,AHR,SKIP,LOCAL}] [--profile {tiny,calendar}]
+                   [--authorize {preflight,training,analysis}]
+                   [--receipt RECEIPT] [--resume-sha RESUME_SHA]
+                   [--result-sha RESULT_SHA]
+                   {plan,preflight,run,status,resume-training,analyze,resume-analysis,collect,verify,replot}
+__main__.py: error: unrecognized arguments: --seed 42
+usage: __main__.py [-h] --batch-id BATCH_ID --synthetic
+                   [--arm {OFF,AHR,SKIP,LOCAL}] [--profile {tiny,calendar}]
+                   [--authorize {preflight,training,analysis}]
+                   [--receipt RECEIPT] [--resume-sha RESUME_SHA]
+                   [--result-sha RESULT_SHA]
+                   {plan,preflight,run,status,resume-training,analyze,resume-analysis,collect,verify,replot}
+__main__.py: error: argument --arm: invalid choice: 'DCR' (choose from 'OFF', 'AHR', 'SKIP', 'LOCAL')
+PASSED
+tests/models/multidag_cl/v2_ahr/test_runtime.py::test_off_native_and_rng SYN_STEP P-Track 1 45
+SYN_STEP P-Track 1 45
+SYN_STEP AHR 1 45
+SYN_STEP SKIP 1 45
+SYN_STEP LOCAL 1 45
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_native_witness_rejects_despite_output_success PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_ordered_does_not_certify_a_failing_true_prefix PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_gate_rejects_missing_state_nonfinite_and_bad_outputs PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_ordered_single_turn_and_numerical_resources PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_session_and_supported_masks PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--real] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --real
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--checkpoint] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --checkpoint
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--data] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --data
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--split] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --split
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--train] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --train
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_implicit_or_unsafe_job {"online_qualification": "NUMERICAL_HOLD", "error": "invalid batch"}
+usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: the following arguments are required: --synthetic
+PASSED
+============================= 47 passed in 33.49s =============================
+exit=0 elapsed=34.7892852

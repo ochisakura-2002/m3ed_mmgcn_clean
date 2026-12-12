@@ -1,0 +1,9 @@
+path,fixture_or_asset,result,evidence
+CLI plan and status,three seed100 arms,PASS,CLI_FINAL.json
+"authorization, Test and cross-arm rejection",actual CLI,PASS,CLI_FINAL.json
+three arms data?loss?optimizer?endpoint?archive,CPU synthetic tiny,PASS,BATCH_REHEARSAL.json
+training resume and interrupted analysis,same CPU journal,PASS,PYTEST_FINAL.log
+original native numeric,certified S00-02 JSON,HOLD,CPU_REASSESSMENT.json
+V100 synthetic resource/numerical,registered Ubuntu GPU,REMOTE_REQUIRED,CLI_FINAL.json
+real structure inputs and prior weights,registered Ubuntu locations,REMOTE_REQUIRED,ASSET_READS.md
+"official Best online, natural flow",later real checkpoint permission,REMOTE_REQUIRED,TASK_STATE.yaml

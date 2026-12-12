@@ -1,0 +1,167 @@
+[
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "--help"
+    ],
+    "exit": 0,
+    "expected": 0,
+    "stdout": "usage: run_merc_ahr_protocol_a.py [-h] --batch-id BATCH_ID --experiment-date\n                                  EXPERIMENT_DATE [--arm {AHR,SKIP,LOCAL}]\n                                  [--synthetic]\n                                  [--approved-head APPROVED_HEAD]\n                                  [--approval-file APPROVAL_FILE]\n                                  [--approval-sha APPROVAL_SHA]\n                                  [--preflight-sha PREFLIGHT_SHA]\n                                  [--journal-sha JOURNAL_SHA]\n                                  [--result-sha RESULT_SHA]\n                                  [--target-receipt-sha TARGET_RECEIPT_SHA]\n                                  [--accept-raw-warning]\n                                  [--arm-gpu-seconds ARM_GPU_SECONDS]\n                                  [--batch-gpu-seconds BATCH_GPU_SECONDS]\n                                  [--best-sha BEST_SHA] [--data-sha DATA_SHA]\n                                  [--stop-after {1,2}]\n                                  {plan,preflight,status,run,resume-training,analyze,resume-analysis,collect,verify,best-online}\n\nSeparate Protocol A arm transactions with authorized real inputs and synthetic\nrehearsal.\n\npositional arguments:\n  {plan,preflight,status,run,resume-training,analyze,resume-analysis,collect,verify,best-online}\n\noptional arguments:\n  -h, --help            show this help message and exit\n  --batch-id BATCH_ID   shared batch identifier, unique per experiment date\n  --experiment-date EXPERIMENT_DATE\n  --arm {AHR,SKIP,LOCAL}\n  --synthetic           use the independent CPU fixture and namespace\n  --approved-head APPROVED_HEAD\n  --approval-file APPROVAL_FILE\n  --approval-sha APPROVAL_SHA\n  --preflight-sha PREFLIGHT_SHA\n  --journal-sha JOURNAL_SHA\n  --result-sha RESULT_SHA\n  --target-receipt-sha TARGET_RECEIPT_SHA\n                        SHA of this date and batch's full V100\n                        qualification.json\n  --accept-raw-warning\n  --arm-gpu-seconds ARM_GPU_SECONDS\n                        reviewer-allocated arm GPU budget\n  --batch-gpu-seconds BATCH_GPU_SECONDS\n                        reviewer-allocated remaining GPU budget for this batch\n  --best-sha BEST_SHA   approved committed Best checkpoint SHA\n  --data-sha DATA_SHA   data identity SHA returned by the arm preflight\n  --stop-after {1,2}    synthetic interruption rehearsal only\n",
+    "stderr": ""
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.runtime.multidag_cl_v2_ahr.v100",
+      "--help"
+    ],
+    "exit": 0,
+    "expected": 0,
+    "stdout": "usage: v100.py [-h] (--target-synthetic | --summary) --batch-id BATCH_ID\n               --experiment-date EXPERIMENT_DATE\n               [--approved-head APPROVED_HEAD] [--receipt-sha RECEIPT_SHA]\n\nIndependent native V100 qualification. Every feature and weight fixture is\nsynthetic.\n\noptional arguments:\n  -h, --help            show this help message and exit\n  --target-synthetic\n  --summary             verify the report SHA and print a compact receipt\n  --batch-id BATCH_ID\n  --experiment-date EXPERIMENT_DATE\n  --approved-head APPROVED_HEAD\n  --receipt-sha RECEIPT_SHA\n",
+    "stderr": ""
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "plan",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 0,
+    "expected": 0,
+    "stdout": "{\"status\": \"PLANNED_ONLY\", \"plan_sha\": \"82ab4754a7f9af97c77bf25518eaa774fdc9ec46ad346fabe3cd23f3643496b6\", \"plan\": {\"task\": \"MERC-AHR-SOL-001\", \"batch\": \"fix01-cli-a\", \"date\": \"20261212\", \"seed\": 100, \"scope\": \"PROTOCOL_A_TRAIN_DEV\", \"sequence\": [\"AHR\", \"SKIP\", \"LOCAL\"], \"gpu_concurrency\": 1, \"automatic_launch\": false, \"arms\": {\"AHR\": {\"config\": {\"seed\": 100, \"protocol\": \"ORIGINAL_CT_MULTIDAG_DEV\", \"test\": \"HOLD\", \"source_config\": \"configs/multidag_cl/deep_integrated_003/seed100.yaml\", \"paired_config\": \"configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml\", \"schema\": \"merc_ahr_sol_protocol_a_v1\", \"arm\": \"AHR\", \"role\": \"primary_candidate\", \"enabled\": true, \"epochs\": 30, \"updates\": 210, \"targets\": 144900}, \"config_path\": \"configs/multidag_cl/v2_ahr/ahr_seed100.yaml\", \"config_sha\": \"1b6bcc9837fa43fd80ecd79fafbc2b97c8bb29aacf4f0592d56955028f7f5187\", \"run\": \"fix01-cli-a_ahr_s100\"}, \"SKIP\": {\"config\": {\"seed\": 100, \"protocol\": \"ORIGINAL_CT_MULTIDAG_DEV\", \"test\": \"HOLD\", \"source_config\": \"configs/multidag_cl/deep_integrated_003/seed100.yaml\", \"paired_config\": \"configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml\", \"schema\": \"merc_ahr_sol_protocol_a_v1\", \"arm\": \"SKIP\", \"role\": \"capacity_matched_control\", \"enabled\": true, \"epochs\": 30, \"updates\": 210, \"targets\": 144900}, \"config_path\": \"configs/multidag_cl/v2_ahr/skip_seed100.yaml\", \"config_sha\": \"1beae0feb92498399326768d7ee7892032c5021a5bbe3a6b146b69c8ba3895fb\", \"run\": \"fix01-cli-a_skip_s100\"}, \"LOCAL\": {\"config\": {\"seed\": 100, \"protocol\": \"ORIGINAL_CT_MULTIDAG_DEV\", \"test\": \"HOLD\", \"source_config\": \"configs/multidag_cl/deep_integrated_003/seed100.yaml\", \"paired_config\": \"configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml\", \"schema\": \"merc_ahr_sol_protocol_a_v1\", \"arm\": \"LOCAL\", \"role\": \"current_only_control\", \"enabled\": true, \"epochs\": 30, \"updates\": 210, \"targets\": 144900}, \"config_path\": \"configs/multidag_cl/v2_ahr/local_seed100.yaml\", \"config_sha\": \"ce6d5fcd3dd54bd7a97f8336623b779acb22331b4058593e99aae2da68645195\", \"run\": \"fix01-cli-a_local_s100\"}}, \"proposed_formal_budget\": {\"epochs_each\": 30, \"updates_each\": 210, \"targets_each\": 144900, \"updates_batch\": 630, \"targets_batch\": 434700, \"original_A1_initial_updates\": 210, \"original_C1_conditional_updates\": 420, \"advance_if_approved_updates\": 420, \"advance_if_approved_targets\": 289800}, \"dependencies\": [\"approved per-arm receipts\", \"batch-bound V100 target receipt\", \"frozen V1 certificates and seed100 tape\", \"manual GPT review of proposed C1 advance\", \"single-card serial resource allocation\"], \"authorization\": \"PENDING\", \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}}\n",
+    "stderr": ""
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "status",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 0,
+    "expected": 0,
+    "stdout": "{\"status\": \"READ_ONLY\", \"plan_sha\": \"82ab4754a7f9af97c77bf25518eaa774fdc9ec46ad346fabe3cd23f3643496b6\", \"arms\": {\"AHR\": {\"status\": \"ABSENT\"}, \"SKIP\": {\"status\": \"ABSENT\"}, \"LOCAL\": {\"status\": \"ABSENT\"}}, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "preflight",
+      "--arm",
+      "AHR",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 2,
+    "expected": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"REJECTED\", \"action\": \"preflight\", \"arm\": \"AHR\", \"detail\": \"independent stage-specific approval file, SHA and approved full HEAD required\"}\n"
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "run",
+      "--arm",
+      "AHR",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 2,
+    "expected": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"REJECTED\", \"action\": \"run\", \"arm\": \"AHR\", \"detail\": \"independent stage-specific approval file, SHA and approved full HEAD required\"}\n"
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "best-online",
+      "--arm",
+      "LOCAL",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 2,
+    "expected": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"REJECTED\", \"action\": \"best-online\", \"arm\": \"LOCAL\", \"detail\": \"independent stage-specific approval file, SHA and approved full HEAD required\"}\n"
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "best-online",
+      "--arm",
+      "LOCAL",
+      "--synthetic",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 2,
+    "expected": 2,
+    "stdout": "",
+    "stderr": "usage: run_merc_ahr_protocol_a.py [-h] --batch-id BATCH_ID --experiment-date\n                                  EXPERIMENT_DATE [--arm {AHR,SKIP,LOCAL}]\n                                  [--synthetic]\n                                  [--approved-head APPROVED_HEAD]\n                                  [--approval-file APPROVAL_FILE]\n                                  [--approval-sha APPROVAL_SHA]\n                                  [--preflight-sha PREFLIGHT_SHA]\n                                  [--journal-sha JOURNAL_SHA]\n                                  [--result-sha RESULT_SHA]\n                                  [--target-receipt-sha TARGET_RECEIPT_SHA]\n                                  [--accept-raw-warning]\n                                  [--arm-gpu-seconds ARM_GPU_SECONDS]\n                                  [--batch-gpu-seconds BATCH_GPU_SECONDS]\n                                  [--best-sha BEST_SHA] [--data-sha DATA_SHA]\n                                  [--stop-after {1,2}]\n                                  {plan,preflight,status,run,resume-training,analyze,resume-analysis,collect,verify,best-online}\nrun_merc_ahr_protocol_a.py: error: best-online is a separately approved formal Dev action\n"
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.runtime.multidag_cl_v2_ahr.v100",
+      "--target-synthetic",
+      "--approved-head",
+      "15c3b5672f562f16e53b3703322d8a106cb3fc77",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 2,
+    "expected": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"V100_SYNTHETIC_HOLD\", \"detail\": \"require Ubuntu/Python3.9.25/Torch2.6.0+cu118 and the registered GPU/process environment\"}\n"
+  },
+  {
+    "argv": [
+      "-B",
+      "-m",
+      "scripts.runtime.multidag_cl_v2_ahr.v100",
+      "--summary",
+      "--receipt-sha",
+      "0000000000000000000000000000000000000000000000000000000000000000",
+      "--experiment-date",
+      "20261212",
+      "--batch-id",
+      "fix01-cli-a"
+    ],
+    "exit": 2,
+    "expected": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"V100_SYNTHETIC_HOLD\", \"detail\": \"[Errno 2] No such file or directory: 'E:\\\\\\\\MERC\\\\\\\\m3ed_mmgcn_clean\\\\\\\\tmp\\\\\\\\MERC-AHR-SOL-001-v100\\\\\\\\20261212\\\\\\\\fix01-cli-a\\\\\\\\qualification.json'\"}\n"
+  }
+]

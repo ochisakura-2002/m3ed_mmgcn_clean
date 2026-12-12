@@ -1,0 +1,9 @@
+schema: merc_ahr_a_v1
+enabled: true
+arm: AHR
+seed: 100
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+source_config: configs/multidag_cl/deep_integrated_003/seed100.yaml
+paired_config: configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml
+test: HOLD
+output: {root: outputs, experiment_group: merc_v2_ahr}

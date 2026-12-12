@@ -1,0 +1,135 @@
+﻿path,symbol,line_start,line_end,signature,consumer,sha256_raw
+models/experimental/v2_ahr/model.py,make_model,22,26,"mode='OFF', *, seed=100, deploy=False",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,current_view,29,34,"x, readouts, coeff",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,hidden,37,38,"classifier, z",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,paired_readout,41,58,"classifier, anchor, x, full, current, mode, *, observe=False",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,_same,61,62,"left, right",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.__init__,66,77,"self, base, mode, seed",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.anchor_seed,80,81,self,原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.classifier,84,86,self,原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.get_extra_state,88,93,self,原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.set_extra_state,95,97,"self, state",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.validate_state,99,110,"self, state",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.load_state_dict,112,116,"self, state_dict, strict=True, assign=False",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.deployment,118,124,self,原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.readout,126,128,"self, x, full, coeff, *, observe=False",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/model.py,AHRModel.forward,130,167,"self, *, text_features, audio_features, visual_features, lengths, speaker_ids_int, attention_mask, active_modalities=None, availability=None, collect_mechanism=False",原工厂与共享双读出、严格身份、投影,d08a4e3024a5f2d48ed1c8ce58d2ba793fdc80559a1af962f44ef6cd94975168
+models/experimental/v2_ahr/online.py,AHROnline.__init__,17,21,"self, candidate",Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,AHROnline._eval,23,28,self,Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,AHROnline._dense,30,40,"self, inputs, observe",Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,AHROnline._scan_h0,42,53,"self, h0, valid, first, assigned, *, observe=False",Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,AHROnline._step_h0,55,75,"self, state, x, slot, *, observe=False",Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,AHROnline.details,78,87,"self, evidence",Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,Session.start,98,107,"cls, adapter, stream_id",Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,Session._versions,110,111,adapter,Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+models/experimental/v2_ahr/online.py,Session.advance,113,119,"self, adapter, *, stream_id, model_hash, sequence, **turn",Dense / Scan / Step、隔离会话,21cb39096292a666f49f0fe9c96f3199f2592d8285cd6c1ad2c205f19b5abc92
+scripts/runtime/multidag_cl_v2_ahr/spec.py,validate,21,29,raw,封闭配置与合成日历,b7749178a357f4a26990f7fc049005db91addd6ea9b20470307c5732a13e6718
+scripts/runtime/multidag_cl_v2_ahr/spec.py,configuration,32,39,arm=None,封闭配置与合成日历,b7749178a357f4a26990f7fc049005db91addd6ea9b20470307c5732a13e6718
+scripts/runtime/multidag_cl_v2_ahr/reference.py,digest,22,23,raw,身份冻结、校验及合成归档白名单,ad8430e502e8465d5a64e3db670ddf2c268be2919008cc090491f3c334b077d3
+scripts/runtime/multidag_cl_v2_ahr/reference.py,exact,26,28,"actual, expected",身份冻结、校验及合成归档白名单,ad8430e502e8465d5a64e3db670ddf2c268be2919008cc090491f3c334b077d3
+scripts/runtime/multidag_cl_v2_ahr/reference.py,freeze,31,46,"*, synthetic=False",身份冻结、校验及合成归档白名单,ad8430e502e8465d5a64e3db670ddf2c268be2919008cc090491f3c334b077d3
+scripts/runtime/multidag_cl_v2_ahr/reference.py,unique,49,53,pairs,身份冻结、校验及合成归档白名单,ad8430e502e8465d5a64e3db670ddf2c268be2919008cc090491f3c334b077d3
+scripts/runtime/multidag_cl_v2_ahr/reference.py,decode,56,59,raw,身份冻结、校验及合成归档白名单,ad8430e502e8465d5a64e3db670ddf2c268be2919008cc090491f3c334b077d3
+scripts/runtime/multidag_cl_v2_ahr/reference.py,members,62,76,"raw, sha, expected",身份冻结、校验及合成归档白名单,ad8430e502e8465d5a64e3db670ddf2c268be2919008cc090491f3c334b077d3
+scripts/runtime/multidag_cl_v2_ahr/reference.py,synthetic_reference,79,89,"raw, sha, train_digest",身份冻结、校验及合成归档白名单,ad8430e502e8465d5a64e3db670ddf2c268be2919008cc090491f3c334b077d3
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,synthetic,22,33,"split, count",AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,make_runtime,36,47,"arm, profile, *, synthetic_only, binding",AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,AHRRuntime.__init__,51,94,"self, data, experiment, identity",AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,AHRRuntime.identity,97,98,self,AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,AHRRuntime.diagnose,100,128,self,AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,AHRRuntime.validate_checkpoint,130,146,"self, checkpoint",AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,AHRRuntime.resume,148,153,"self, path",AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/runtime.py,validate_tape,156,180,"result, tape",AHR 训练器、诊断、恢复、随机带,b7d9564ed5dc119ce90a967a70760fd924de6d63401e619f2b6c231051709b7d
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,resources,14,21,,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,latency_ratios,24,32,"pairs, *, n=12800",数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,matched_resources,35,49,records,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,full_batch_probe,52,69,,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,stats,72,79,"value, reference",数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,math64,83,116,,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,zero_history,120,160,,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,state_stress,164,189,n=2048,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,online_report,193,228,lengths,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/runtime/multidag_cl_v2_ahr/qualification.py,report,231,237,,数学、零历史、状态与资源资格,432c8df07108ef8a22348773c728e00e8f01550ad0b4a6c48e493bf5873460e5
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,parser,31,42,,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,read,45,46,path,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,atomic,49,55,"path, value",授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,lock,59,66,directory,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,checked,69,77,directory,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,identity,80,88,args,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,prepare,91,96,"args, binding",授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,commit_path,99,100,run,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,monitor,103,141,"runtime, directory, run, interrupted",授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,check_result,144,167,"run, descriptor, tape",授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,publish,170,181,"directory, raw, names, result_sha",授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,process,184,268,"args, directory",授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,execute,271,290,args,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/workflows/benchmarks/run_merc_v2_ahr.py,main,293,300,argv=None,授权、事务、重放与独立发布,6d20bd5d936e654506fb1ea558c62891810d63cb9332bdc0a1dcfe93828df13a
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,encode,19,20,obj,同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,table,23,30,rows,同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,scores,33,38,cm,同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,movement,41,46,"labels, previous, current",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,ledger,49,74,"labels, v1, ahr",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,paired_interval,77,92,"y, before, after, dialogues, *, strata=None, repeats=10000",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,interventions,96,125,"adapter, inputs",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,validate_result,128,162,"result, tape",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,plots,165,183,epoch_bytes,同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,tables,186,203,"result, tape",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,build,206,226,"result_bytes, descriptor, tape, identity",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+scripts/analysis/models/multidag_cl/v2_ahr_analysis.py,verify,229,251,"raw, sha, result_sha, names",同权重视图、差分账本、表图和验包,0aaac6ccf20f10d3a7cea5bc18a9134ea1ca55aee948fcd51d7d494941563274
+tests/models/multidag_cl/v2_ahr/test_math.py,identical,14,20,"a, b",数学与初始化回归,9940095ef7cff851b69a5b0c584840f4ec9c076ea0ca60e643933496dab7849d
+tests/models/multidag_cl/v2_ahr/test_math.py,test_initialization,24,41,seed,数学与初始化回归,9940095ef7cff851b69a5b0c584840f4ec9c076ea0ca60e643933496dab7849d
+tests/models/multidag_cl/v2_ahr/test_math.py,test_fp64_analytic_adjoint_and_central_differences,44,88,,数学与初始化回归,9940095ef7cff851b69a5b0c584840f4ec9c076ea0ca60e643933496dab7849d
+tests/models/multidag_cl/v2_ahr/test_math.py,test_cancel_and_legal_path_gradient,91,104,,数学与初始化回归,9940095ef7cff851b69a5b0c584840f4ec9c076ea0ca60e643933496dab7849d
+tests/models/multidag_cl/v2_ahr/test_math.py,test_graph_backward_wiring_and_loss,108,136,arm,数学与初始化回归,9940095ef7cff851b69a5b0c584840f4ec9c076ea0ca60e643933496dab7849d
+tests/models/multidag_cl/v2_ahr/test_math.py,test_fp64_decomposition_zero_history_and_fold,139,144,,数学与初始化回归,9940095ef7cff851b69a5b0c584840f4ec9c076ea0ca60e643933496dab7849d
+tests/models/multidag_cl/v2_ahr/test_math.py,test_strict_schema_fail_closed,147,161,,数学与初始化回归,9940095ef7cff851b69a5b0c584840f4ec9c076ea0ca60e643933496dab7849d
+tests/models/multidag_cl/v2_ahr/test_online.py,test_lengths,17,23,lengths,可见性、状态及差分回归,a08591c9c2d228a5126bf0b231983154d7086b74014520f8b94dbb175ca3ee99
+tests/models/multidag_cl/v2_ahr/test_online.py,test_invariance_and_rejections,27,46,arm,可见性、状态及差分回归,a08591c9c2d228a5126bf0b231983154d7086b74014520f8b94dbb175ca3ee99
+tests/models/multidag_cl/v2_ahr/test_online.py,test_missing_and_padding,49,73,,可见性、状态及差分回归,a08591c9c2d228a5126bf0b231983154d7086b74014520f8b94dbb175ca3ee99
+tests/models/multidag_cl/v2_ahr/test_online.py,test_stream_stress,76,84,,可见性、状态及差分回归,a08591c9c2d228a5126bf0b231983154d7086b74014520f8b94dbb175ca3ee99
+tests/models/multidag_cl/v2_ahr/test_online.py,test_resource_receipt_artificial,87,99,,可见性、状态及差分回归,a08591c9c2d228a5126bf0b231983154d7086b74014520f8b94dbb175ca3ee99
+tests/models/multidag_cl/v2_ahr/test_online.py,test_views_and_relative_ledger,102,119,,可见性、状态及差分回归,a08591c9c2d228a5126bf0b231983154d7086b74014520f8b94dbb175ca3ee99
+tests/models/multidag_cl/v2_ahr/test_online.py,test_one_sided_history,123,129,single,可见性、状态及差分回归,a08591c9c2d228a5126bf0b231983154d7086b74014520f8b94dbb175ca3ee99
+tests/models/multidag_cl/v2_ahr/test_runtime.py,runtime,17,18,arm,原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,test_options,21,31,,原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,step_record,34,68,r,原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,equal,71,83,"a, b",原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,test_off_native_and_rng,86,103,,原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,Batch.__init__,107,110,"self, arm",原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,Batch.call,112,121,"self, action, *extra",原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,checkpoint,124,125,"batch, name",原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,test_lifecycle_and_replay,129,233,"monkeypatch, arm, boundary",原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_runtime.py,test_permissions_lock_and_wrong_receipt,236,250,,原生等价与生命周期,8800d44555f4ab6a4d1de75d76d0c12bb414a995084f03c72f71c6adccbc0a07
+tests/models/multidag_cl/v2_ahr/test_archive.py,package,12,17,pairs,归档、源码与负例,7f18ff2254004fb9c36c358f3dfff0df2ae12acaa7f0aeb318ee2b44cdf5e815
+tests/models/multidag_cl/v2_ahr/test_archive.py,test_freeze_and_raw_boundary,20,28,,归档、源码与负例,7f18ff2254004fb9c36c358f3dfff0df2ae12acaa7f0aeb318ee2b44cdf5e815
+tests/models/multidag_cl/v2_ahr/test_archive.py,test_fixture_scope,31,53,,归档、源码与负例,7f18ff2254004fb9c36c358f3dfff0df2ae12acaa7f0aeb318ee2b44cdf5e815
+tests/models/multidag_cl/v2_ahr/test_archive.py,test_path_rejection,57,60,bad,归档、源码与负例,7f18ff2254004fb9c36c358f3dfff0df2ae12acaa7f0aeb318ee2b44cdf5e815
+tests/models/multidag_cl/v2_ahr/test_archive.py,test_missing_duplicate_unexpected,63,71,,归档、源码与负例,7f18ff2254004fb9c36c358f3dfff0df2ae12acaa7f0aeb318ee2b44cdf5e815
+models/multidag_cl/deep_integrated_003/model.py,ResidualEncoder.forward,68,72,"self, values, visible",私有表示与因子,e86c190e43ae17540d4a9a9d6471b405ee414ba2b5f3de2294b014245804290d
+models/multidag_cl/deep_integrated_003/model.py,interaction_pairs,75,82,"factors, availability, *, additive",TA/TV,e86c190e43ae17540d4a9a9d6471b405ee414ba2b5f3de2294b014245804290d
+models/multidag_cl/deep_integrated_003/model.py,DeepIntegrated003.forward,157,218,"self, *, text_features, audio_features, visual_features, lengths, speaker_ids_int, attention_mask, active_modalities=None, availability=None, collect_mechanism=False",OFF 及原中间张量对照,e86c190e43ae17540d4a9a9d6471b405ee414ba2b5f3de2294b014245804290d
+models/multidag_cl/graph_core_variants/track.py,TrackCore.forward,16,38,"self, h0, adjacency, relations, attention_mask, *, history_attenuation=None",Dense 4 层 U,1e55e5e29f329a4fef8bee9cdd6e51ca016469309f03a9af020394f0df15d95b
+models/experimental/multidag_cl_design006_pair_moment.py,strict_scan,29,43,"initial, valid",Scan 严格历史,593ef063180db76a5dea8b928b95c9dd2143193f39b912db36dab86b27637722
+models/experimental/multidag_cl_design007_ecml.py,coefficients,23,30,"valid, dtype",位置对角,c7af56d0d11fa9c74a466bee2df0e1cf910c4d8cfac573e4fddaa6bb1c0950aa
+models/experimental/multidag_cl_design007_ecml.py,readout,42,46,"layer, tracks, first",两槽线性读出,c7af56d0d11fa9c74a466bee2df0e1cf910c4d8cfac573e4fddaa6bb1c0950aa
+models/experimental/multidag_cl_design007_ecml.py,TrackDeployment._current,173,184,"self, features, valid, visible",在线原编码,c7af56d0d11fa9c74a466bee2df0e1cf910c4d8cfac573e4fddaa6bb1c0950aa
+scripts/runtime/multidag_cl_chain04/integration.py,PTrack._features,108,112,"self, inputs, valid",形状设备,7c473e19c6a18eb64380611f5a12f2123810cc89c905b3469b956844501abf7a
+scripts/runtime/multidag_cl_chain04/integration.py,PTrack._batch,114,126,"self, inputs, observe",batch 边界,7c473e19c6a18eb64380611f5a12f2123810cc89c905b3469b956844501abf7a
+scripts/runtime/multidag_cl_chain04/integration.py,PTrack.dense,128,136,"self, *, observe=False, **inputs",进入新 _dense,7c473e19c6a18eb64380611f5a12f2123810cc89c905b3469b956844501abf7a
+scripts/runtime/multidag_cl_chain04/integration.py,PTrack.scan,181,194,"self, *, text_features, audio_features, visual_features, lengths, speaker_ids_int, attention_mask, active_modalities=None, availability=None, observe=False",进入新 _scan_h0,7c473e19c6a18eb64380611f5a12f2123810cc89c905b3469b956844501abf7a
+scripts/runtime/multidag_cl_chain04/integration.py,PTrack._state,204,226,"self, state, speaker_id, observe",状态边界,7c473e19c6a18eb64380611f5a12f2123810cc89c905b3469b956844501abf7a
+scripts/runtime/multidag_cl_chain04/integration.py,PTrack.step,251,273,"self, state, *, speaker_id, text_features, audio_features, visual_features, availability=None, active_modalities=None, observe=False",进入新 _step_h0,7c473e19c6a18eb64380611f5a12f2123810cc89c905b3469b956844501abf7a
+scripts/runtime/multidag_cl_deep_integrated_003/runtime.py,objectives,32,45,"output, labels, main_ce",L0,62f02108453e9aab317a3a40a95007b349ea4bd0480593944300bd6abe8083a1
+scripts/runtime/multidag_cl_deep_integrated_003/runtime.py,CandidateRuntime.audit_sampler,178,198,"self, *, epochs=ENDPOINT",采样核对,62f02108453e9aab317a3a40a95007b349ea4bd0480593944300bd6abe8083a1
+scripts/runtime/multidag_cl_deep_integrated_003/runtime.py,CandidateRuntime.train_step,200,227,"self, batch",原更新与钩子,62f02108453e9aab317a3a40a95007b349ea4bd0480593944300bd6abe8083a1
+scripts/runtime/multidag_cl_deep_integrated_003/runtime.py,CandidateRuntime.save_epoch,269,276,"self, directory, *, epoch, dev, epoch_complete=True",诊断,62f02108453e9aab317a3a40a95007b349ea4bd0480593944300bd6abe8083a1
+scripts/runtime/multidag_cl_deep_integrated_003/runtime.py,CandidateRuntime.validate_checkpoint,297,324,"self, checkpoint",历史选择器,62f02108453e9aab317a3a40a95007b349ea4bd0480593944300bd6abe8083a1
+scripts/runtime/multidag_cl_deep_integrated_003/runtime.py,CandidateRuntime.export_deploy,333,345,"self, path",严格回读,62f02108453e9aab317a3a40a95007b349ea4bd0480593944300bd6abe8083a1
+scripts/runtime/multidag_cl_e1/runtime.py,train_arm,358,436,"runtime, run, *, epochs=ENDPOINT, resume=False, stop_after=None",完整提交与 Best/末轮回读,a0f80587251b0fe91d420bae94f11e5c522216be6f246d65cd40f91a6a85d1cd
+scripts/runtime/multidag_cl_tav_full_audit_v1/runtime.py,AuditRuntime.forward_batch,102,118,"self, batch, *, split, active_modalities=None",batch 分流,e53b48f3961c37a8ce32e9b53377a46a8363de2fa0a29329238e7efd4267922d
+scripts/runtime/multidag_cl_tav_full_audit_v1/runtime.py,AuditRuntime.evaluate,139,180,"self, batches=None, *, split='dev', active_modalities=None, include_predictions=False, prediction_details=False",Dev 指标,e53b48f3961c37a8ce32e9b53377a46a8363de2fa0a29329238e7efd4267922d
+scripts/runtime/multidag_cl_ta_v0/training.py,classification_report,78,97,"labels, predictions, *, loss",分类指标,d1a26d105c67001cc5ec22521e0a2e40485893d95237ab138bc531dad848b3b8
+scripts/runtime/multidag_cl_ta_v0/training.py,TrainDevRuntime.save_epoch,243,260,"self, directory, *, epoch, dev, epoch_complete=True",最后完整轮与 Best,d1a26d105c67001cc5ec22521e0a2e40485893d95237ab138bc531dad848b3b8
+scripts/runtime/multidag_cl_ta_v0/training.py,TrainDevRuntime.resume,287,313,"self, path",还原优化器及 RNG,d1a26d105c67001cc5ec22521e0a2e40485893d95237ab138bc531dad848b3b8
+scripts/runtime/multidag_cl_paper_reimplementation/checkpoint.py,ValidationCheckpointSelector.update,36,59,"self, *, epoch: int, val_weighted_f1: float, val_loss: float, global_step: int=0",WF/loss/epoch,84b021a792bedd78fac80915efbd2af19765070616550025078055aca2c359ab
+scripts/runtime/multidag_cl_chain04/evaluate.py,efficiency,124,184,"dense, adapter, dev, seed100_tape, device, *, warmup=20, repeats=100",未来 V100 口径，未执行,b4627639826a3141c6f4499df3436b4ce818c33e181d433e04fbf8e3f397cba8

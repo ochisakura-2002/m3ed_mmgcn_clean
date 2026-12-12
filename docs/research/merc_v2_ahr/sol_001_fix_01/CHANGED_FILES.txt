@@ -1,0 +1,6 @@
+scripts/runtime/multidag_cl_v2_ahr/v100.py
+scripts/runtime/multidag_cl_v2_ahr/target_receipt.py
+scripts/runtime/multidag_cl_v2_ahr/best_online.py
+scripts/workflows/benchmarks/run_merc_ahr_protocol_a.py
+tests/models/multidag_cl/v2_ahr/test_fix01_target.py
+tests/models/multidag_cl/v2_ahr/test_sol_protocol_a.py

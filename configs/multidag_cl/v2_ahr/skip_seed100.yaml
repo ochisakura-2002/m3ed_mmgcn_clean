@@ -1,0 +1,12 @@
+schema: merc_ahr_sol_protocol_a_v1
+arm: SKIP
+enabled: true
+role: capacity_matched_control
+seed: 100
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+test: HOLD
+source_config: configs/multidag_cl/deep_integrated_003/seed100.yaml
+paired_config: configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml
+epochs: 30
+updates: 210
+targets: 144900

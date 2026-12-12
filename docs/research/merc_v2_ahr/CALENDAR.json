@@ -1,0 +1,90 @@
+{
+  "stages": {
+    "plan": {
+      "status": "PLAN",
+      "config": {
+        "enabled": true,
+        "arm": "AHR",
+        "schema": "merc_ahr_a_v1",
+        "seed": 100,
+        "protocol": "ORIGINAL_CT_MULTIDAG_DEV",
+        "source_config": "configs/multidag_cl/deep_integrated_003/seed100.yaml",
+        "paired_config": "configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml",
+        "test": "HOLD",
+        "output": {
+          "root": "outputs",
+          "experiment_group": "merc_v2_ahr"
+        }
+      },
+      "synthetic": true,
+      "calendar": [
+        100,
+        20,
+        30
+      ],
+      "formal": "DENIED",
+      "test_policy": "HOLD",
+      "test_loader_built": 0,
+      "test_labels_inspected": 0,
+      "test_forward_count": 0,
+      "test_evaluation_count": 0,
+      "test_checkpoint_selection_count": 0
+    },
+    "preflight": {
+      "status": "PREFLIGHT_SYNTHETIC_ONLY",
+      "receipt": "0a485b0416c2149ba20183f2879da901c29799bc452dd2059bd6bd932402a679",
+      "updates": 0
+    },
+    "run": {
+      "status": "COMMITTED",
+      "result_sha": "50a965b7e859005664af2ff3e6fd735eeac1b8ebf43f1e0cc5b7a4ccb2b79eb9",
+      "journal_sha": "017d8a9d64a66285a62cdb91f0ba048d536cc061ec67b39ca965be444b78d27e",
+      "completed": 210,
+      "executed": 210,
+      "exposures": 8550,
+      "rollbacks": []
+    },
+    "status": {
+      "completed": 210,
+      "executed": 210,
+      "exposures": 8550,
+      "journal_sha": "017d8a9d64a66285a62cdb91f0ba048d536cc061ec67b39ca965be444b78d27e",
+      "result_sha": "50a965b7e859005664af2ff3e6fd735eeac1b8ebf43f1e0cc5b7a4ccb2b79eb9",
+      "rollbacks": [],
+      "status": "COMMITTED"
+    },
+    "analyze": {
+      "completed": 210,
+      "executed": 210,
+      "exposures": 8550,
+      "journal_sha": "017d8a9d64a66285a62cdb91f0ba048d536cc061ec67b39ca965be444b78d27e",
+      "result_sha": "50a965b7e859005664af2ff3e6fd735eeac1b8ebf43f1e0cc5b7a4ccb2b79eb9",
+      "rollbacks": [],
+      "status": "PUBLISHED",
+      "archive": "761d24de512781928e8b4164eb6f2cae7f76b90b7ca06233f49a1c70dd4abe94",
+      "analysis_updates": 0
+    },
+    "collect": {
+      "status": "COLLECT_OK",
+      "path": "tmp/MERC-AHR-S00-01/batches/s00calendar01/analysis/bundle.zip",
+      "sha256": "761d24de512781928e8b4164eb6f2cae7f76b90b7ca06233f49a1c70dd4abe94",
+      "updates": 0,
+      "result_sha": "50a965b7e859005664af2ff3e6fd735eeac1b8ebf43f1e0cc5b7a4ccb2b79eb9"
+    },
+    "verify": {
+      "status": "VERIFY_OK",
+      "path": "tmp/MERC-AHR-S00-01/batches/s00calendar01/analysis/bundle.zip",
+      "sha256": "761d24de512781928e8b4164eb6f2cae7f76b90b7ca06233f49a1c70dd4abe94",
+      "updates": 0,
+      "result_sha": "50a965b7e859005664af2ff3e6fd735eeac1b8ebf43f1e0cc5b7a4ccb2b79eb9"
+    },
+    "replot": {
+      "status": "REPLOT_OK",
+      "path": "tmp/MERC-AHR-S00-01/batches/s00calendar01/analysis/bundle.zip",
+      "sha256": "761d24de512781928e8b4164eb6f2cae7f76b90b7ca06233f49a1c70dd4abe94",
+      "updates": 0,
+      "result_sha": "50a965b7e859005664af2ff3e6fd735eeac1b8ebf43f1e0cc5b7a4ccb2b79eb9"
+    }
+  },
+  "wall_seconds": 70.8073464
+}

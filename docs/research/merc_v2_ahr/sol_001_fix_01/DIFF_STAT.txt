@@ -1,0 +1,18 @@
+ .gitignore                                         |  28 +++
+ .../post_fusion/PARALLEL_FASTKILL_HANDOFF.md       |   4 +-
+ .../PARALLEL_FASTKILL_IMPLEMENTATION_REPORT.md     |   6 +-
+ .../post_fusion/PARALLEL_FASTKILL_RUNBOOK.md       |   6 +-
+ .../post_fusion/PARALLEL_FASTKILL_TEST_REPORT.md   |   8 +-
+ .../POST_FUSION_PARALLEL_FASTKILL_001_DESIGN.md    |   6 +-
+ .../models/multidag_cl/export_fastkill_bundle.py   | 195 ++++++++++++++++++++-
+ scripts/runtime/multidag_cl_fastkill/runtime.py    |  15 +-
+ .../tav_full_audit_v1/test_post_fusion_fastkill.py | 147 ++++++++++++++--
+ 9 files changed, 375 insertions(+), 40 deletions(-)
+
+FIX-01 incremental source files (untracked in parent working tree):
+scripts/runtime/multidag_cl_v2_ahr/v100.py
+scripts/runtime/multidag_cl_v2_ahr/target_receipt.py
+scripts/runtime/multidag_cl_v2_ahr/best_online.py
+scripts/workflows/benchmarks/run_merc_ahr_protocol_a.py
+tests/models/multidag_cl/v2_ahr/test_fix01_target.py
+tests/models/multidag_cl/v2_ahr/test_sol_protocol_a.py

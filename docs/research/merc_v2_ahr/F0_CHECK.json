@@ -1,0 +1,27 @@
+{
+  "audited": "aa4fa63d75cc4651e18d7f27315a6c4a624e4783",
+  "scope": [
+    "models/multidag_cl",
+    "models/common",
+    "datasets/iemocap/tav_full_audit_dataset.py",
+    "scripts/runtime/multidag_cl_paper_reimplementation",
+    "scripts/runtime/multidag_cl_ta_v0",
+    "scripts/runtime/multidag_cl_tav_full_audit_v1",
+    "utils/metrics.py",
+    "configs/multidag_cl/paper_reimplementation/iemocap/full_context/paper_data_reproduction/causal_text_encoder_diagnostic/modality_ablation/cl7_unilstm_tav.yaml",
+    "scripts/runtime/multidag_cl_fusion",
+    "datasets/iemocap/ta_v0_dataset.py",
+    ":(exclude)scripts/runtime/multidag_cl_fusion/original_dev_alignment.py",
+    ":(exclude)models/multidag_cl/e1"
+  ],
+  "inventory": {
+    "schema": "deep_integrated_003_f0_source_isolation_v1",
+    "audited_ref": "aa4fa63d75cc4651e18d7f27315a6c4a624e4783",
+    "isolated": {
+      "models/multidag_cl/deep_integrated_003/__init__.py": "6046972ceacce43232a40ae4c3bcbb04cdc500446ae1a6a9120a1d0da44e0d2c",
+      "models/multidag_cl/deep_integrated_003/model.py": "e86c190e43ae17540d4a9a9d6471b405ee414ba2b5f3de2294b014245804290d"
+    },
+    "protected_files": 73,
+    "protected_inventory_sha256": "54fc97fc329244819980f252bae626001af0d22565e5c5c91a61f5de9e4afa09"
+  }
+}

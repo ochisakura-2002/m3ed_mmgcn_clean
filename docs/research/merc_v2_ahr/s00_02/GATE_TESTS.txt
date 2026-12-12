@@ -1,0 +1,36 @@
+python -B -m pytest -v -s --tb=short -p no:cacheprovider tests\models\multidag_cl\v2_ahr\test_numerical_gate.py
+============================= test session starts =============================
+platform win32 -- Python 3.9.25, pytest-8.4.2, pluggy-1.6.0 -- E:\Ancona\envs\m3ed_mmgcn\python.exe
+rootdir: E:\MERC\m3ed_mmgcn_clean
+collecting ... collected 10 items
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_native_witness_rejects_despite_output_success PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_gate_rejects_missing_state_nonfinite_and_bad_outputs PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_ordered_single_turn_and_numerical_resources PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_session_and_supported_masks PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--real] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --real
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--checkpoint] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --checkpoint
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--data] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --data
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--split] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --split
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_real_flags[--train] usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: unrecognized arguments: --train
+PASSED
+tests/models/multidag_cl/v2_ahr/test_numerical_gate.py::test_no_implicit_or_unsafe_job {"online_qualification": "NUMERICAL_HOLD", "error": "invalid batch"}
+usage: __main__.py [-h] --synthetic --batch-id BATCH_ID --assess
+                   {native,ordered}
+__main__.py: error: the following arguments are required: --synthetic
+PASSED
+============================= 10 passed in 8.30s ==============================
+exit=0 elapsed=9.5412938

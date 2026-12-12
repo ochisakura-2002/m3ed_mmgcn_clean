@@ -1,0 +1,48 @@
+{
+  "command_files": [
+    "REGRESSION.txt",
+    "FINAL_GATE.txt",
+    "GATE_TESTS.txt",
+    "SUBSET_SUPERSEDED.txt"
+  ],
+  "final_gate_process_returncode": 2,
+  "final_gate_duration_seconds": 122.9600496,
+  "expected": "NUMERICAL_HOLD",
+  "selection": "No endpoint reselection",
+  "prefix_overlap": "Counted per observation with repeats, not independent",
+  "coverage": {
+    "cases": 12,
+    "true_prefixes": 100,
+    "cases_by_model_path": 1008,
+    "errors_recomputed": true
+  },
+  "evidence_path": "evidence/numeric.json",
+  "archive_parent_sha": "050eadbcb90a99d4bfa82cc84dc34135f11efa070baaf950aefddd26d4166179",
+  "best_sha": "e8b5ebac82631a2212c8dfb74e015b59af4843b07ca6d5e80dd835398bc1a3f8",
+  "native_and_ordered_recomputed": true,
+  "paired_v1_equal_at_all_observed_normalized_states": true,
+  "negative_cases": [
+    "omitted prefix: NumericalHold",
+    "old CLI real action denied",
+    "duplicate batch id rejected, sealed evidence unchanged",
+    "unit cases in REGRESSION.txt"
+  ],
+  "static": {
+    "head": "15c3b5672f562f16e53b3703322d8a106cb3fc77",
+    "no_git_writes": true,
+    "old_tracked_diff_unchanged": true,
+    "staged_empty": true,
+    "status_entries_preserved": 75,
+    "raw": "FAIL",
+    "LF_pass": 151,
+    "F0_pass": 73,
+    "unchanged_from_parent": 46
+  },
+  "not_run": [
+    "real actions not authorized",
+    "V100 profiling not authorized",
+    "S01 not authorized",
+    "calendar and unrelated lifecycle not repeated"
+  ],
+  "timings": "CPU_COST.json; one warmup and three measured 128-turn synthetic streams per path, CPU only"
+}

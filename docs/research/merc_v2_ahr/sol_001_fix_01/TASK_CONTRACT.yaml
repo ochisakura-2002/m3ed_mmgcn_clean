@@ -1,0 +1,8 @@
+TASK_ID: MERC-AHR-SOL-001-FIX-01
+WORKSTREAM: MULTIDAG
+BASE_HEAD: 15c3b5672f562f16e53b3703322d8a106cb3fc77
+PARENT_SHA256: 16dd28363b6f54c5285f088e8556be1677fffefaadb665105326a74987284c31
+AUTHORIZED: [local_source, static_checks, targeted_synthetic_regression, handoff]
+FORBIDDEN: [real_inputs, real_weights, remote_actions, real_training, git_writes, TEST]
+ACCEPTANCE: [resource_context, receipt_binding, formal_best_entry, separate_status, handoff]
+TEST: HOLD

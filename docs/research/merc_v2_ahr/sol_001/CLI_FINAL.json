@@ -1,0 +1,488 @@
+[
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "--help"
+    ],
+    "returncode": 0,
+    "stdout": "usage: run_merc_ahr_protocol_a.py [-h] --batch-id BATCH_ID --experiment-date\n                                  EXPERIMENT_DATE [--arm {AHR,SKIP,LOCAL}]\n                                  [--synthetic]\n                                  [--approved-head APPROVED_HEAD]\n                                  [--approval-file APPROVAL_FILE]\n                                  [--approval-sha APPROVAL_SHA]\n                                  [--preflight-sha PREFLIGHT_SHA]\n                                  [--journal-sha JOURNAL_SHA]\n                                  [--result-sha RESULT_SHA]\n                                  [--stop-after {1,2}]\n                                  {plan,preflight,status,run,resume-training,analyze,resume-analysis,collect,verify}\n\nSeparate Protocol A arm transactions with authorized real inputs and synthetic\nrehearsal.\n\npositional arguments:\n  {plan,preflight,status,run,resume-training,analyze,resume-analysis,collect,verify}\n\noptional arguments:\n  -h, --help            show this help message and exit\n  --batch-id BATCH_ID   shared batch identifier, unique per experiment date\n  --experiment-date EXPERIMENT_DATE\n  --arm {AHR,SKIP,LOCAL}\n  --synthetic           use the independent CPU fixture and namespace\n  --approved-head APPROVED_HEAD\n  --approval-file APPROVAL_FILE\n  --approval-sha APPROVAL_SHA\n  --preflight-sha PREFLIGHT_SHA\n  --journal-sha JOURNAL_SHA\n  --result-sha RESULT_SHA\n  --stop-after {1,2}    synthetic interruption rehearsal only\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "plan",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"PLANNED_ONLY\", \"plan_sha\": \"ce407e62e5f038917aca7f607e3d403a43f3b9e39b4d896bc4a9510f3533ce28\", \"plan\": {\"task\": \"MERC-AHR-SOL-001\", \"batch\": \"sol001-cli02\", \"date\": \"20261212\", \"seed\": 100, \"scope\": \"PROTOCOL_A_TRAIN_DEV\", \"sequence\": [\"AHR\", \"SKIP\", \"LOCAL\"], \"gpu_concurrency\": 1, \"automatic_launch\": false, \"arms\": {\"AHR\": {\"config\": {\"seed\": 100, \"protocol\": \"ORIGINAL_CT_MULTIDAG_DEV\", \"test\": \"HOLD\", \"source_config\": \"configs/multidag_cl/deep_integrated_003/seed100.yaml\", \"paired_config\": \"configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml\", \"schema\": \"merc_ahr_sol_protocol_a_v1\", \"arm\": \"AHR\", \"role\": \"primary_candidate\", \"enabled\": true, \"epochs\": 30, \"updates\": 210, \"targets\": 144900}, \"config_path\": \"configs/multidag_cl/v2_ahr/ahr_seed100.yaml\", \"config_sha\": \"1b6bcc9837fa43fd80ecd79fafbc2b97c8bb29aacf4f0592d56955028f7f5187\", \"run\": \"sol001-cli02_ahr_s100\"}, \"SKIP\": {\"config\": {\"seed\": 100, \"protocol\": \"ORIGINAL_CT_MULTIDAG_DEV\", \"test\": \"HOLD\", \"source_config\": \"configs/multidag_cl/deep_integrated_003/seed100.yaml\", \"paired_config\": \"configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml\", \"schema\": \"merc_ahr_sol_protocol_a_v1\", \"arm\": \"SKIP\", \"role\": \"capacity_matched_control\", \"enabled\": true, \"epochs\": 30, \"updates\": 210, \"targets\": 144900}, \"config_path\": \"configs/multidag_cl/v2_ahr/skip_seed100.yaml\", \"config_sha\": \"1beae0feb92498399326768d7ee7892032c5021a5bbe3a6b146b69c8ba3895fb\", \"run\": \"sol001-cli02_skip_s100\"}, \"LOCAL\": {\"config\": {\"seed\": 100, \"protocol\": \"ORIGINAL_CT_MULTIDAG_DEV\", \"test\": \"HOLD\", \"source_config\": \"configs/multidag_cl/deep_integrated_003/seed100.yaml\", \"paired_config\": \"configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml\", \"schema\": \"merc_ahr_sol_protocol_a_v1\", \"arm\": \"LOCAL\", \"role\": \"current_only_control\", \"enabled\": true, \"epochs\": 30, \"updates\": 210, \"targets\": 144900}, \"config_path\": \"configs/multidag_cl/v2_ahr/local_seed100.yaml\", \"config_sha\": \"ce6d5fcd3dd54bd7a97f8336623b779acb22331b4058593e99aae2da68645195\", \"run\": \"sol001-cli02_local_s100\"}}, \"proposed_formal_budget\": {\"epochs_each\": 30, \"updates_each\": 210, \"targets_each\": 144900, \"updates_batch\": 630, \"targets_batch\": 434700, \"original_A1_initial_updates\": 210, \"original_C1_conditional_updates\": 420, \"advance_if_approved_updates\": 420, \"advance_if_approved_targets\": 289800}, \"dependencies\": [\"approved per-arm receipts\", \"frozen V1 certificates and seed100 tape\", \"manual GPT review of proposed C1 advance\", \"single-card serial resource allocation\"], \"authorization\": \"PENDING\", \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "preflight",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--arm",
+      "AHR"
+    ],
+    "returncode": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"REJECTED\", \"action\": \"preflight\", \"arm\": \"AHR\", \"detail\": \"independent stage-specific approval file, SHA and approved full HEAD required\"}\n"
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "run",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--arm",
+      "AHR",
+      "--split",
+      "test"
+    ],
+    "returncode": 2,
+    "stdout": "",
+    "stderr": "usage: run_merc_ahr_protocol_a.py [-h] --batch-id BATCH_ID --experiment-date\n                                  EXPERIMENT_DATE [--arm {AHR,SKIP,LOCAL}]\n                                  [--synthetic]\n                                  [--approved-head APPROVED_HEAD]\n                                  [--approval-file APPROVAL_FILE]\n                                  [--approval-sha APPROVAL_SHA]\n                                  [--preflight-sha PREFLIGHT_SHA]\n                                  [--journal-sha JOURNAL_SHA]\n                                  [--result-sha RESULT_SHA]\n                                  [--stop-after {1,2}]\n                                  {plan,preflight,status,run,resume-training,analyze,resume-analysis,collect,verify}\nrun_merc_ahr_protocol_a.py: error: unrecognized arguments: --split test\n"
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "status",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"READ_ONLY\", \"plan_sha\": \"b78af75e6070ac55efaa5cfa83664478ed99b3876266cf4dde78e348d7f16ac5\", \"arms\": {\"AHR\": {\"status\": \"ABSENT\"}, \"SKIP\": {\"status\": \"ABSENT\"}, \"LOCAL\": {\"status\": \"ABSENT\"}}, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "preflight",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "AHR"
+    ],
+    "returncode": 0,
+    "stdout": "{\"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0, \"status\": \"PREFLIGHT_SYNTHETIC_ONLY\", \"arm\": \"AHR\", \"run\": \"sol001-cli02_ahr_s100\", \"preflight_sha\": \"38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3\", \"authorization\": \"SYNTHETIC_ONLY\", \"real_updates\": 0, \"real_forwards\": 0, \"formal_best_online\": \"REMOTE_REQUIRED\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "preflight",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "SKIP"
+    ],
+    "returncode": 0,
+    "stdout": "{\"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0, \"status\": \"PREFLIGHT_SYNTHETIC_ONLY\", \"arm\": \"SKIP\", \"run\": \"sol001-cli02_skip_s100\", \"preflight_sha\": \"d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8\", \"authorization\": \"SYNTHETIC_ONLY\", \"real_updates\": 0, \"real_forwards\": 0, \"formal_best_online\": \"REMOTE_REQUIRED\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "preflight",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "LOCAL"
+    ],
+    "returncode": 0,
+    "stdout": "{\"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0, \"status\": \"PREFLIGHT_SYNTHETIC_ONLY\", \"arm\": \"LOCAL\", \"run\": \"sol001-cli02_local_s100\", \"preflight_sha\": \"6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e\", \"authorization\": \"SYNTHETIC_ONLY\", \"real_updates\": 0, \"real_forwards\": 0, \"formal_best_online\": \"REMOTE_REQUIRED\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "run",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "SKIP",
+      "--preflight-sha",
+      "38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3"
+    ],
+    "returncode": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"REJECTED\", \"action\": \"run\", \"arm\": \"SKIP\", \"detail\": \"invalid or mismatched SHA256\"}\n"
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "run",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "AHR",
+      "--preflight-sha",
+      "38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3",
+      "--stop-after",
+      "1"
+    ],
+    "returncode": 0,
+    "stdout": "P-Track E01 Dev W-F1=0.000000000\n{\"arm\": \"AHR\", \"authorization\": \"SYNTHETIC_ONLY\", \"formal_best_online\": \"REMOTE_REQUIRED\", \"preflight_sha\": \"38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3\", \"real_forwards\": 0, \"real_updates\": 0, \"run\": \"sol001-cli02_ahr_s100\", \"status\": \"PAUSED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\", \"completed\": 2, \"executed\": 2, \"exposures\": 58, \"rollbacks\": [], \"journal_sha\": \"bc3f1bec81d56e513fcabb0603c8b72d386ed056a303727e91607531b2ba2b68\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "resume-training",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "AHR",
+      "--preflight-sha",
+      "38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3",
+      "--journal-sha",
+      "bc3f1bec81d56e513fcabb0603c8b72d386ed056a303727e91607531b2ba2b68"
+    ],
+    "returncode": 0,
+    "stdout": "P-Track E02 Dev W-F1=0.000000000\nP-Track E03 Dev W-F1=0.000000000\n{\"arm\": \"AHR\", \"authorization\": \"SYNTHETIC_ONLY\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"formal_best_online\": \"REMOTE_REQUIRED\", \"journal_sha\": \"926c322d2aec99f68d7d2561cbadcc143604ae18e7b64f12df5b3616dee399b6\", \"preflight_sha\": \"38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3\", \"real_forwards\": 0, \"real_updates\": 0, \"rollbacks\": [0], \"run\": \"sol001-cli02_ahr_s100\", \"status\": \"TRAINING_COMMITTED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\", \"result_sha\": \"90ae7c29867552cd1735a25e884c8f133e3488b315f3793156141ea2125e7586\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "analyze",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "AHR",
+      "--preflight-sha",
+      "38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3",
+      "--result-sha",
+      "90ae7c29867552cd1735a25e884c8f133e3488b315f3793156141ea2125e7586"
+    ],
+    "returncode": 0,
+    "stdout": "{\"arm\": \"AHR\", \"authorization\": \"SYNTHETIC_ONLY\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"formal_best_online\": \"REMOTE_REQUIRED\", \"journal_sha\": \"926c322d2aec99f68d7d2561cbadcc143604ae18e7b64f12df5b3616dee399b6\", \"preflight_sha\": \"38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3\", \"real_forwards\": 0, \"real_updates\": 0, \"result_sha\": \"90ae7c29867552cd1735a25e884c8f133e3488b315f3793156141ea2125e7586\", \"rollbacks\": [0], \"run\": \"sol001-cli02_ahr_s100\", \"status\": \"PUBLISHED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\", \"archive_sha\": \"952d85bc73136bd97c5ac151f1f340635202b670c6bcb9eebdfef8870fe20099\", \"analysis_updates\": 0, \"archive\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/ahr/bundle.zip\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "collect",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "AHR",
+      "--preflight-sha",
+      "38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3",
+      "--result-sha",
+      "90ae7c29867552cd1735a25e884c8f133e3488b315f3793156141ea2125e7586"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"COLLECT_OK\", \"path\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/ahr/bundle.zip\", \"sha\": \"952d85bc73136bd97c5ac151f1f340635202b670c6bcb9eebdfef8870fe20099\", \"updates\": 0, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "verify",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "AHR",
+      "--preflight-sha",
+      "38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3",
+      "--result-sha",
+      "90ae7c29867552cd1735a25e884c8f133e3488b315f3793156141ea2125e7586"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"VERIFY_OK\", \"path\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/ahr/bundle.zip\", \"sha\": \"952d85bc73136bd97c5ac151f1f340635202b670c6bcb9eebdfef8870fe20099\", \"updates\": 0, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "run",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "SKIP",
+      "--preflight-sha",
+      "d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8"
+    ],
+    "returncode": 0,
+    "stdout": "P-Track E01 Dev W-F1=0.000000000\nP-Track E02 Dev W-F1=0.000000000\nP-Track E03 Dev W-F1=0.000000000\n{\"arm\": \"SKIP\", \"authorization\": \"SYNTHETIC_ONLY\", \"formal_best_online\": \"REMOTE_REQUIRED\", \"preflight_sha\": \"d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8\", \"real_forwards\": 0, \"real_updates\": 0, \"run\": \"sol001-cli02_skip_s100\", \"status\": \"TRAINING_COMMITTED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\", \"result_sha\": \"20ff082a0c861a5081804cc8f2a32bfcd990caa064a0aef1dd642c8d307ffded\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"rollbacks\": [], \"journal_sha\": \"93adf5a9a4b2915c110c2b37a0d8a6ef9f0a3b31cb7911e9be7066a13d1054ea\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "analyze",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "SKIP",
+      "--preflight-sha",
+      "d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8",
+      "--result-sha",
+      "20ff082a0c861a5081804cc8f2a32bfcd990caa064a0aef1dd642c8d307ffded"
+    ],
+    "returncode": 0,
+    "stdout": "{\"arm\": \"SKIP\", \"authorization\": \"SYNTHETIC_ONLY\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"formal_best_online\": \"REMOTE_REQUIRED\", \"journal_sha\": \"93adf5a9a4b2915c110c2b37a0d8a6ef9f0a3b31cb7911e9be7066a13d1054ea\", \"preflight_sha\": \"d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8\", \"real_forwards\": 0, \"real_updates\": 0, \"result_sha\": \"20ff082a0c861a5081804cc8f2a32bfcd990caa064a0aef1dd642c8d307ffded\", \"rollbacks\": [], \"run\": \"sol001-cli02_skip_s100\", \"status\": \"PUBLISHED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\", \"archive_sha\": \"1a8f7bc4b176002d939c9fbfe50001089f7e2d304154b3399aa91f5b94517013\", \"analysis_updates\": 0, \"archive\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/skip/bundle.zip\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "collect",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "SKIP",
+      "--preflight-sha",
+      "d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8",
+      "--result-sha",
+      "20ff082a0c861a5081804cc8f2a32bfcd990caa064a0aef1dd642c8d307ffded"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"COLLECT_OK\", \"path\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/skip/bundle.zip\", \"sha\": \"1a8f7bc4b176002d939c9fbfe50001089f7e2d304154b3399aa91f5b94517013\", \"updates\": 0, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "verify",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "SKIP",
+      "--preflight-sha",
+      "d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8",
+      "--result-sha",
+      "20ff082a0c861a5081804cc8f2a32bfcd990caa064a0aef1dd642c8d307ffded"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"VERIFY_OK\", \"path\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/skip/bundle.zip\", \"sha\": \"1a8f7bc4b176002d939c9fbfe50001089f7e2d304154b3399aa91f5b94517013\", \"updates\": 0, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "run",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "LOCAL",
+      "--preflight-sha",
+      "6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e"
+    ],
+    "returncode": 0,
+    "stdout": "P-Track E01 Dev W-F1=0.000000000\nP-Track E02 Dev W-F1=0.000000000\nP-Track E03 Dev W-F1=0.000000000\n{\"arm\": \"LOCAL\", \"authorization\": \"SYNTHETIC_ONLY\", \"formal_best_online\": \"REMOTE_REQUIRED\", \"preflight_sha\": \"6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e\", \"real_forwards\": 0, \"real_updates\": 0, \"run\": \"sol001-cli02_local_s100\", \"status\": \"TRAINING_COMMITTED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\", \"result_sha\": \"a1e2428a46dbb45d75957e7d2e00e9d1b7da0ede6f1a9f66358f239e96a9a95e\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"rollbacks\": [], \"journal_sha\": \"eb9316b85eec6366a2e8b2452630250e9fdf3bf78c4aa0efcb5d50775126025b\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "analyze",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "LOCAL",
+      "--preflight-sha",
+      "6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e",
+      "--result-sha",
+      "a1e2428a46dbb45d75957e7d2e00e9d1b7da0ede6f1a9f66358f239e96a9a95e"
+    ],
+    "returncode": 0,
+    "stdout": "{\"arm\": \"LOCAL\", \"authorization\": \"SYNTHETIC_ONLY\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"formal_best_online\": \"REMOTE_REQUIRED\", \"journal_sha\": \"eb9316b85eec6366a2e8b2452630250e9fdf3bf78c4aa0efcb5d50775126025b\", \"preflight_sha\": \"6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e\", \"real_forwards\": 0, \"real_updates\": 0, \"result_sha\": \"a1e2428a46dbb45d75957e7d2e00e9d1b7da0ede6f1a9f66358f239e96a9a95e\", \"rollbacks\": [], \"run\": \"sol001-cli02_local_s100\", \"status\": \"PUBLISHED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\", \"archive_sha\": \"511fe00b825631841cff85b4bd255cdea2795e3fc23cafbc2d878b657acfc6f7\", \"analysis_updates\": 0, \"archive\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/local/bundle.zip\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "collect",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "LOCAL",
+      "--preflight-sha",
+      "6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e",
+      "--result-sha",
+      "a1e2428a46dbb45d75957e7d2e00e9d1b7da0ede6f1a9f66358f239e96a9a95e"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"COLLECT_OK\", \"path\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/local/bundle.zip\", \"sha\": \"511fe00b825631841cff85b4bd255cdea2795e3fc23cafbc2d878b657acfc6f7\", \"updates\": 0, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "verify",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic",
+      "--arm",
+      "LOCAL",
+      "--preflight-sha",
+      "6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e",
+      "--result-sha",
+      "a1e2428a46dbb45d75957e7d2e00e9d1b7da0ede6f1a9f66358f239e96a9a95e"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"VERIFY_OK\", \"path\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/local/bundle.zip\", \"sha\": \"511fe00b825631841cff85b4bd255cdea2795e3fc23cafbc2d878b657acfc6f7\", \"updates\": 0, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.workflows.benchmarks.run_merc_ahr_protocol_a",
+      "status",
+      "--batch-id",
+      "sol001-cli02",
+      "--experiment-date",
+      "20261212",
+      "--synthetic"
+    ],
+    "returncode": 0,
+    "stdout": "{\"status\": \"READ_ONLY\", \"plan_sha\": \"b78af75e6070ac55efaa5cfa83664478ed99b3876266cf4dde78e348d7f16ac5\", \"arms\": {\"AHR\": {\"analysis_updates\": 0, \"archive\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/ahr/bundle.zip\", \"archive_sha\": \"952d85bc73136bd97c5ac151f1f340635202b670c6bcb9eebdfef8870fe20099\", \"arm\": \"AHR\", \"authorization\": \"SYNTHETIC_ONLY\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"formal_best_online\": \"REMOTE_REQUIRED\", \"journal_sha\": \"926c322d2aec99f68d7d2561cbadcc143604ae18e7b64f12df5b3616dee399b6\", \"preflight_sha\": \"38ae778332a42d0309a75f2f5d98b75080f4d5f1404d9ffae8b9c306cea945d3\", \"real_forwards\": 0, \"real_updates\": 0, \"result_sha\": \"90ae7c29867552cd1735a25e884c8f133e3488b315f3793156141ea2125e7586\", \"rollbacks\": [0], \"run\": \"sol001-cli02_ahr_s100\", \"status\": \"PUBLISHED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\"}, \"SKIP\": {\"analysis_updates\": 0, \"archive\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/skip/bundle.zip\", \"archive_sha\": \"1a8f7bc4b176002d939c9fbfe50001089f7e2d304154b3399aa91f5b94517013\", \"arm\": \"SKIP\", \"authorization\": \"SYNTHETIC_ONLY\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"formal_best_online\": \"REMOTE_REQUIRED\", \"journal_sha\": \"93adf5a9a4b2915c110c2b37a0d8a6ef9f0a3b31cb7911e9be7066a13d1054ea\", \"preflight_sha\": \"d1e5d7fa2b954234be1732b002145a687f0d5444da54354b023e7c9c3bc14cf8\", \"real_forwards\": 0, \"real_updates\": 0, \"result_sha\": \"20ff082a0c861a5081804cc8f2a32bfcd990caa064a0aef1dd642c8d307ffded\", \"rollbacks\": [], \"run\": \"sol001-cli02_skip_s100\", \"status\": \"PUBLISHED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\"}, \"LOCAL\": {\"analysis_updates\": 0, \"archive\": \"tmp/MERC-AHR-SOL-001/20261212/merc_v2_ahr/analysis/batches/sol001-cli02/local/bundle.zip\", \"archive_sha\": \"511fe00b825631841cff85b4bd255cdea2795e3fc23cafbc2d878b657acfc6f7\", \"arm\": \"LOCAL\", \"authorization\": \"SYNTHETIC_ONLY\", \"completed\": 6, \"executed\": 6, \"exposures\": 174, \"formal_best_online\": \"REMOTE_REQUIRED\", \"journal_sha\": \"eb9316b85eec6366a2e8b2452630250e9fdf3bf78c4aa0efcb5d50775126025b\", \"preflight_sha\": \"6621259b83ef6a955f2ce3407e7a81cf9fe015fefa4b877cadfd3dd33a38ed0e\", \"real_forwards\": 0, \"real_updates\": 0, \"result_sha\": \"a1e2428a46dbb45d75957e7d2e00e9d1b7da0ede6f1a9f66358f239e96a9a95e\", \"rollbacks\": [], \"run\": \"sol001-cli02_local_s100\", \"status\": \"PUBLISHED\", \"test_checkpoint_selection_count\": 0, \"test_evaluation_count\": 0, \"test_forward_count\": 0, \"test_labels_inspected\": 0, \"test_loader_built\": 0, \"test_policy\": \"HOLD\"}}, \"test_policy\": \"HOLD\", \"test_loader_built\": 0, \"test_labels_inspected\": 0, \"test_forward_count\": 0, \"test_evaluation_count\": 0, \"test_checkpoint_selection_count\": 0}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.runtime.multidag_cl_v2_ahr.v100",
+      "--help"
+    ],
+    "returncode": 0,
+    "stdout": "usage: v100.py [-h] --target-synthetic --batch-id BATCH_ID\n\nIndependent native V100 qualification. Every feature and weight fixture is\nsynthetic.\n\noptional arguments:\n  -h, --help           show this help message and exit\n  --target-synthetic\n  --batch-id BATCH_ID\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.runtime.multidag_cl_v2_ahr.v100",
+      "--batch-id",
+      "sol001-no-v100"
+    ],
+    "returncode": 2,
+    "stdout": "",
+    "stderr": "usage: v100.py [-h] --target-synthetic --batch-id BATCH_ID\nv100.py: error: the following arguments are required: --target-synthetic\n"
+  },
+  {
+    "command": [
+      "-B",
+      "-m",
+      "scripts.runtime.multidag_cl_v2_ahr.v100",
+      "--target-synthetic",
+      "--batch-id",
+      "sol001-no-v100"
+    ],
+    "returncode": 2,
+    "stdout": "",
+    "stderr": "{\"status\": \"V100_SYNTHETIC_HOLD\", \"detail\": \"require Ubuntu/Python3.9.25/Torch2.6.0+cu118 and the registered GPU/process environment\"}\n"
+  }
+]

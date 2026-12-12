@@ -1,0 +1,38 @@
+{
+  "additional_training_updates": 0,
+  "bounds": {
+    "atol": 1e-06,
+    "rtol": 1e-05
+  },
+  "cpu_only": true,
+  "evaluated": {
+    "native": {
+      "blockers": [
+        "initial/dev1: step.normalized",
+        "synthetic_Best/dev1: step.normalized"
+      ],
+      "online_qualification": "NUMERICAL_HOLD",
+      "raw_prefix_outside": 0,
+      "raw_status": "WARN",
+      "raw_step_outside": 48642,
+      "raw_stress_outside": 44251
+    },
+    "ordered": {
+      "blockers": [
+        "initial/synthetic_dev_5_t1: step.normalized",
+        "initial/synthetic_dev_5_t2: step.normalized",
+        "initial/synthetic_dev_5_t3: step.normalized",
+        "synthetic_Best/synthetic_dev_3_t1: step.normalized",
+        "synthetic_Best/synthetic_dev_3_t2: step.normalized",
+        "synthetic_Best/synthetic_dev_3_t3: step.normalized"
+      ],
+      "online_qualification": "NUMERICAL_HOLD",
+      "raw_prefix_outside": 164,
+      "raw_status": "WARN",
+      "raw_step_outside": 7410,
+      "raw_stress_outside": 44251
+    }
+  },
+  "evidence_sha256": "75878ab3c3181dbe0632ab1ba8e9cebb1dc39cad070b0161ce131e0bb04cd76b",
+  "parent_sha256": "05668465c2bb3692a4db2887598db0aa3da3f4ad8805578a8698c426a05505b1"
+}

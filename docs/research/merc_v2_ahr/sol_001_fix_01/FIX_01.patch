@@ -1,0 +1,1285 @@
+diff --git a/scripts/runtime/multidag_cl_v2_ahr/v100.py b/scripts/runtime/multidag_cl_v2_ahr/v100.py
+--- a/scripts/runtime/multidag_cl_v2_ahr/v100.py
++++ b/scripts/runtime/multidag_cl_v2_ahr/v100.py
+@@ -21,14 +21,12 @@
+ from scripts.runtime.multidag_cl_chain04.synthetic import causal_and_domain, fixture
+ from scripts.runtime.multidag_cl_deep_integrated_003.runtime import checked_input, objectives
+ from scripts.runtime.multidag_cl_deep_integrated_003.spec import TRAINING
+-from scripts.runtime.multidag_cl_group_isolated.provenance import source_hashes
+ from scripts.runtime.multidag_cl_ta_v0.training import masked_cross_entropy
+ from scripts.workflows.benchmarks.run_original_dev_alignment import environment_details
+-from scripts.workflows.benchmarks.run_merc_v2_r03 import git
+ 
+ from .numerical_trace import batch_fields, complete, fingerprint, state_fields, sums_of
+ from .qualification import latency_ratios, resources, stats
+-from .reference import digest, freeze
++from .reference import digest
+ from .runtime import synthetic
+ from .spec import ROOT
+ 
+@@ -36,6 +34,8 @@
+ SHAPES = ((1,), (1, 2, 3), (128, 13, 6), (384, 128, 17))
+ THREAD_VARIABLES = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")
+ ATOL, RTOL = 1e-6, 1e-5
++RESOURCE_LENGTHS = (128,) * 16
++TARGET_ROOT = ROOT / "tmp/MERC-AHR-SOL-001-v100"
+ 
+ 
+ def target_environment():
+@@ -53,17 +53,31 @@
+     if ("V100-PCIE-16GB" not in gpu.name or not (15 << 30) <= gpu.total_memory < (17 << 30)
+             or torch.get_default_dtype() != torch.float32 or torch.get_num_threads() != 24):
+         raise ValueError("wrong GPU, dtype or Torch thread count")
++    driver = environment_details("cuda")
++    if not driver["gpu_driver"] or driver["gpu_driver"] == "UNKNOWN":
++        raise ValueError("V100 driver identity is unavailable")
++    return device, {"python": platform.python_version(), "platform": platform.platform(), "torch": str(torch.__version__),
++                    "cuda": torch.version.cuda, "gpu": gpu.name, "total_bytes": gpu.total_memory,
++                    "host": platform.node(), "capability": list(torch.cuda.get_device_capability(device)),
++                    "device_uuid": str(getattr(gpu, "uuid", "")),
++                    "threads": torch.get_num_threads(), "dtype": "float32",
++                    "cuda_visible_devices": os.environ["CUDA_VISIBLE_DEVICES"],
++                    "cublas_workspace_config": os.environ["CUBLAS_WORKSPACE_CONFIG"],
++                    **driver}
++
++
++def configure_online():
++    """Called only by online qualification processes. Preserve the historical training flags elsewhere."""
+     torch.backends.cuda.matmul.allow_tf32 = False
+     torch.backends.cudnn.allow_tf32 = False
+     torch.backends.cudnn.deterministic = True
+     torch.backends.cudnn.benchmark = False
+     torch.use_deterministic_algorithms(True)
+-    return device, {"python": platform.python_version(), "platform": platform.platform(), "torch": str(torch.__version__),
+-                    "cuda": torch.version.cuda, "gpu": gpu.name, "total_bytes": gpu.total_memory,
+-                    "threads": torch.get_num_threads(), "dtype": "float32", "tf32": False, "deterministic": True,
+-                    "cuda_visible_devices": os.environ["CUDA_VISIBLE_DEVICES"],
+-                    "cublas_workspace_config": os.environ["CUBLAS_WORKSPACE_CONFIG"],
+-                    **environment_details("cuda")}
++    return {"cuda_matmul_allow_tf32": torch.backends.cuda.matmul.allow_tf32,
++            "cudnn_allow_tf32": torch.backends.cudnn.allow_tf32,
++            "cudnn_deterministic": torch.backends.cudnn.deterministic,
++            "cudnn_benchmark": torch.backends.cudnn.benchmark,
++            "deterministic_algorithms": torch.are_deterministic_algorithms_enabled()}
+ 
+ 
+ def adapter(model):
+@@ -281,25 +295,33 @@
+ 
+ 
+ @torch.inference_mode()
+-def latency(online, device):
+-    turn_rows, = step_rows(fixture(device, lengths=(128,))[0])
++def latency(online, device, *, streams=None, budget_check=None):
++    natural = streams is not None
++    if streams is None:
++        streams = step_rows(fixture(device, lengths=(128,))[0])
+     torch.cuda.empty_cache()
+     free_before, total = torch.cuda.mem_get_info(device)
+     torch.cuda.reset_peak_memory_stats(device)
+     samples = []
+     persistent = online.initial_state().storage_bytes()
+     cold_first_turn = None
+-    for i in range(121):
+-        state = online.initial_state()
+-        for turn in turn_rows:
+-            torch.cuda.synchronize(device)
+-            tick = perf_counter()
+-            _, state = online.step(state, **turn)
+-            torch.cuda.synchronize(device)
+-            if cold_first_turn is None:
+-                cold_first_turn = perf_counter() - tick
+-            if i > 20:
+-                samples.append(perf_counter() - tick)
++    # Synthetic warmup is separate from the one natural-cohort replay in each timing group.
++    warmup_streams = step_rows(fixture(device, lengths=(128,))[0]) if natural else streams
++    for i in range(121 if not natural else 22):
++        if budget_check is not None:
++            budget_check()
++        for turns in warmup_streams if i <= 20 else streams:
++            state = online.initial_state()
++            for turn in turns:
++                torch.cuda.synchronize(device)
++                tick = perf_counter()
++                _, state = online.step(state, **turn)
++                torch.cuda.synchronize(device)
++                elapsed = perf_counter() - tick
++                if cold_first_turn is None:
++                    cold_first_turn = elapsed
++                if i > 20:
++                    samples.append(elapsed)
+     ordered = sorted(samples)
+     return {"turn_seconds": samples, "p50": median(samples), "cold_first_turn": cold_first_turn,
+             "p95": ordered[ceil(.95 * len(samples))-1], "state": persistent,
+@@ -308,36 +330,46 @@
+             "device_free_before": free_before, "device_total": total}
+ 
+ 
+-def training_memory(device):
++def training_memory(device, *, lengths=RESOURCE_LENGTHS):
+     """Synthetic full TAV B16 backward on the training tree. No optimizer."""
+-    inputs, labels = fixture(device, lengths=(128,) * 16)
++    if torch.is_inference_mode_enabled():
++        raise RuntimeError("training_memory requires inference mode to be disabled")
++    inputs, labels = fixture(device, lengths=lengths)
+     inputs["availability"].fill_(True)
++    targets = int(inputs["attention_mask"].sum())
+     results = {}
+     for arm in ARMS:
+         torch.cuda.empty_cache()
+         free, total = torch.cuda.mem_get_info(device)
+         baseline = torch.cuda.memory_reserved(device)
+         torch.cuda.reset_peak_memory_stats(device)
+-        with torch.random.fork_rng(devices=[device.index]):
++        cuda_devices = [device.index] if device.type == "cuda" else []
++        with torch.random.fork_rng(devices=cuda_devices), torch.enable_grad():
+             model = make_model(arm).to(device).train()
++            start = perf_counter()
+             out = model(**inputs)
+             ce, _ = masked_cross_entropy(out.logits_ta, labels, out.mask)
+             losses, counts = objectives(out, labels, ce)
+             losses["objective"].backward()
+             torch.cuda.synchronize(device)
+-        if set(counts.values()) != {2048} or not all(
++            forward_backward_seconds = perf_counter() - start
++        if set(counts.values()) != {targets} or not all(
+                 p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()):
+             raise ValueError(f"V100 synthetic B16 full TAV gradient/support failed: {arm}")
+         peak = torch.cuda.max_memory_reserved(device)
++        parameter_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
++        adam_temporary = 4 * parameter_bytes + 4 * sum(1 for _ in model.parameters())
++        required_free = max(0, peak - baseline) + adam_temporary + (1 << 30)
+         results[arm] = {"allocated_peak_bytes": torch.cuda.max_memory_allocated(device),
+                         "reserved_peak_bytes": peak, "free_before_bytes": free, "total_bytes": total,
+-                        "headroom_lower_bound_bytes": free - max(0, peak - baseline), "denominators": counts,
++                        "headroom_lower_bound_bytes": free - max(0, peak - baseline) - adam_temporary,
++                        "required_free_bytes": required_free, "denominators": counts, "shape": [len(lengths), max(lengths)],
++                        "forward_backward_seconds": forward_backward_seconds, "finite_gradients": True,
+                         "optimizer_updates": 0}
+         del model, out, ce, losses
+     return results
+ 
+ 
+-@torch.inference_mode()
+ def resource_probe(interfaces, device):
+     reports, series = [], []
+     for order in ("AB", "BA", "AB"):
+@@ -354,13 +386,14 @@
+             "passed": passed and memory_pass, "analytic": resources()}
+ 
+ 
+-def evaluate(device, environment):
+-    frozen = freeze(synthetic=False)
++def evaluate(device, environment, binding, args):
+     checkpoint, provenance = synthetic_checkpoint()
+     report = {"scope": "V100_SYNTHETIC_ONLY", "environment": environment, "atol": ATOL, "rtol": RTOL,
+               "cpu_status": "NUMERICAL_HOLD", "real_inputs": 0, "real_updates": 0,
+-              "checkpoint_provenance": provenance, "frozen": frozen, "models": {},
+-              "source_sha256": source_hashes(ROOT, ()), "head": git("rev-parse", "HEAD")}
++              "checkpoint_provenance": provenance, "frozen": binding["frozen"], "models": {},
++              "source_sha256": binding["sources"], "head": binding["head"],
++              "plan_sha": binding["plan_sha"], "batch": args.batch_id, "date": args.experiment_date,
++              "numeric_settings": configure_online(), "schema": "ahr_v100_synthetic_v2"}
+     inputs = jobs(device)
+     blocked, raw = [], 0
+     for label, state in (("initial", None), ("synthetic_checkpoint", checkpoint)):
+@@ -415,28 +448,44 @@
+ 
+ def main(argv=None):
+     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+-    p.add_argument("--target-synthetic", action="store_true", required=True)
++    mode = p.add_mutually_exclusive_group(required=True)
++    mode.add_argument("--target-synthetic", action="store_true")
++    mode.add_argument("--summary", action="store_true", help="verify the report SHA and print a compact receipt")
+     p.add_argument("--batch-id", required=True)
++    p.add_argument("--experiment-date", required=True)
++    p.add_argument("--approved-head")
++    p.add_argument("--receipt-sha")
+     args = p.parse_args(argv)
+     try:
+-        from utils.output_paths import validate_batch_id
+-        ident = validate_batch_id(args.batch_id)
+-        device, env = target_environment()
++        from .target_receipt import location, summarize
++        from scripts.workflows.benchmarks.original_dev_stage_b import batch_lock
+         from scripts.workflows.benchmarks.run_merc_v2_ahr import atomic, checked
+-        directory = ROOT / "tmp" / "MERC-AHR-SOL-001-v100" / ident
++        evidence = location(args.experiment_date, args.batch_id)
++        directory = evidence.parent
+         checked(directory.relative_to(ROOT))
+-        directory.mkdir(parents=True, exist_ok=False)
+-        try:
+-            report = evaluate(device, env)
+-        except BaseException as exc:
+-            atomic(directory / "failure.json", {"status": "HOLD", "detail": str(exc), "type": type(exc).__name__})
+-            raise
+-        evidence = directory / "qualification.json"
+-        atomic(evidence, report)
+-        status = "V100_SYNTHETIC_PASS" if report["numerical"] == "NUMERICAL_READY" and report["resource_status"] == "PASS" else "V100_SYNTHETIC_HOLD"
+-        print(json.dumps({"status": status, "path": evidence.relative_to(ROOT).as_posix(),
+-                          "sha256": digest(evidence.read_bytes()), "raw_status": report["raw_status"]}))
+-        return 0 if status == "V100_SYNTHETIC_PASS" else 2
++        if args.summary:
++            summary = summarize(evidence, args.receipt_sha or "", args.experiment_date, args.batch_id)
++        else:
++            from scripts.workflows.benchmarks import run_merc_ahr_protocol_a as workflow
++            device, env = target_environment()
++            args.synthetic, args.arm = False, "AHR"
++            batch = workflow.plan(args)
++            bind = workflow.binding(args, batch, workflow.paths_for(args, args.arm).run_root)
++            TARGET_ROOT.mkdir(parents=True, exist_ok=True)
++            with batch_lock(TARGET_ROOT / ".gpu.lock"):
++                directory.mkdir(parents=True, exist_ok=False)
++                try:
++                    report = evaluate(device, env, bind, args)
++                except BaseException as exc:
++                    atomic(directory / "failure.json", {"status": "HOLD", "detail": str(exc), "type": type(exc).__name__})
++                    raise
++                atomic(evidence, report)
++                summary = summarize(evidence, digest(evidence.read_bytes()), args.experiment_date, args.batch_id)
++        if args.summary and args.approved_head:
++            if summary["head"] != args.approved_head:
++                raise ValueError("approved HEAD differs from the target receipt")
++        print(json.dumps(summary, allow_nan=False))
++        return 0 if summary["status"] != "V100_SYNTHETIC_HOLD" else 2
+     except Exception as exc:
+         print(json.dumps({"status": "V100_SYNTHETIC_HOLD", "detail": str(exc)}), file=sys.stderr)
+         return 2
+diff --git a/scripts/runtime/multidag_cl_v2_ahr/target_receipt.py b/scripts/runtime/multidag_cl_v2_ahr/target_receipt.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/runtime/multidag_cl_v2_ahr/target_receipt.py
+@@ -0,0 +1,155 @@
++"""Replay the V100 qualification gates and bind them to an approved batch."""
++from math import isfinite
++
++from scripts.runtime.multidag_cl_ta_v0.formal import json_identity
++from utils.output_paths import validate_batch_id, validate_experiment_date
++
++from .qualification import latency_ratios
++from .reference import decode, digest, exact
++from .v100 import ARMS, ATOL, RTOL, TARGET_ROOT
++
++REGULAR_TARGETS = {"dev1": 40, "dev2": 10, "one": 1, "short": 6, "medium": 147, "long": 529}
++REGULAR = set(REGULAR_TARGETS)
++PREFIXES = {f"dev{1 + i // 16}/{i % 16}/{n}" for i in range(20) for n in range(1, 3 + i % 2)}
++ONLINE_SETTINGS = {"cuda_matmul_allow_tf32": False, "cudnn_allow_tf32": False,
++                   "cudnn_deterministic": True, "cudnn_benchmark": False, "deterministic_algorithms": True}
++GIB = 1 << 30
++
++
++def location(date, batch):
++    return TARGET_ROOT / validate_experiment_date(date) / validate_batch_id(batch) / "qualification.json"
++
++
++def _metric(row):
++    maximum = row["max_tolerance_ratio"]
++    if (type(row["values"]) is not int or type(row["outside"]) is not int
++            or not 0 <= row["outside"] <= row["values"] or row["values"] <= 0
++            or not isfinite(maximum) or maximum < 0 or (maximum > 1) != (row["outside"] > 0)):
++        raise ValueError("malformed V100 numeric metric")
++    return row["outside"], maximum
++
++
++def _score(item, arm):
++    if set(item["regular"]) != REGULAR or set(item["prefixes"]) != PREFIXES or set(item["stress"]) != set("0123"):
++        raise ValueError("incomplete V100 native coverage")
++    required = {"U", "logits", "probabilities", *(f"{key}{i}" for key in ("c", "H", "M") for i in range(1, 5)),
++                *(f"normalized_{i}" for i in range(4))}
++    if arm != "OFF":
++        required.update(("C", "anchor_logits", "difference", "increment"))
++    native = ("scan", "step")
++    worst = {key: 0. for key in ("logits", "probabilities", "normalized")}
++    raw, flips, blocked = 0, 0, False
++    batches = [(REGULAR_TARGETS[key], value) for key, value in item["regular"].items()]
++    batches.extend((int(key.rsplit("/", 1)[-1]), value) for key, value in item["prefixes"].items())
++    widths = {"U": 1920, "C": 1920, "logits": 6, "probabilities": 6, "anchor_logits": 6,
++              "increment": 6, "difference": 300, **{f"c{i}": 1 for i in range(1, 5)},
++              **{f"{key}{i}": 768 for key in ("H", "M") for i in range(1, 5)},
++              **{f"normalized_{i}": 768 for i in range(4)}}
++    for count, paths in batches:
++        if set(paths) != {*native, "fixed_x"}:
++            raise ValueError("V100 Dense/Scan/Step or diagnostic coverage missing")
++        for path, row in paths.items():
++            errors = row["errors"]
++            if any(errors[f"raw_{i}"]["values"] != count * 768 for i in range(4)):
++                raise ValueError("V100 raw cumulative sample count differs")
++            if row["raw_outside"] != sum(_metric(errors[f"raw_{i}"])[0] for i in range(4)):
++                raise ValueError("V100 raw cumulative total differs")
++            raw += row["raw_outside"]
++            if path in native:
++                if any(errors[key]["values"] != count * widths[key] for key in required):
++                    raise ValueError("V100 native comparison sample count differs")
++                if type(row["argmax_flips"]) is not int or row["argmax_flips"] < 0:
++                    raise ValueError("invalid V100 Argmax flip count")
++                expected = sorted(key for key in required if _metric(errors[key])[0])
++                if sorted(row["blockers"]) != sorted(expected + (["argmax"] if row["argmax_flips"] else [])):
++                    raise ValueError("V100 route verdict does not reproduce")
++                blocked |= bool(expected or row["argmax_flips"])
++                flips += row["argmax_flips"]
++                for key in worst:
++                    ratios = [_metric(errors[f"normalized_{i}"])[1] for i in range(4)] if key == "normalized" else [_metric(errors[key])[1]]
++                    worst[key] = max(worst[key], *ratios)
++    for level in item["stress"].values():
++        raw += _metric(level["raw"])[0]
++        count, ratio = _metric(level["normalized"])
++        if level["normalized"]["values"] != 2048 * 2 * 384:
++            raise ValueError("incomplete 2048-turn V100 state stress")
++        blocked |= bool(count)
++        worst["normalized"] = max(worst["normalized"], ratio)
++    domain = item["domain"]
++    domain_pass = (domain.get("interleaved_dialogues") == 2 and domain.get("state_immutable") is True
++                   and domain.get("reset") is True and bool(domain.get("rejections")))
++    return {"passed": not blocked and domain_pass, "max_ratios": worst, "argmax_flips": flips, "raw_outside": raw}
++
++
++def summarize(path, expected_sha, date, batch):
++    raw = path.read_bytes()
++    exact(digest(raw), expected_sha)
++    report = decode(raw)
++    if (report["schema"] != "ahr_v100_synthetic_v2" or report["scope"] != "V100_SYNTHETIC_ONLY"
++            or report["date"] != date or report["batch"] != batch
++            or (report["atol"], report["rtol"]) != (ATOL, RTOL) or report["numeric_settings"] != ONLINE_SETTINGS
++            or report["cpu_status"] != "NUMERICAL_HOLD" or report["real_inputs"] != 0 or report["real_updates"] != 0
++            or set(report["models"]) != {"initial", "synthetic_checkpoint"} or report["frozen"]["raw_pass"] is not True):
++        raise ValueError("V100 target report identity, scope or batch differs")
++    for run in report["models"].values():
++        if set(run["arms"]) != set(ARMS):
++            raise ValueError("incomplete V100 arm qualification")
++
++    # Full details remain with the target report. Recompute the strict decision for the brief receipt.
++    arms, raw_outside = {}, 0
++    for arm in ARMS:
++        weights = {name: _score(model["arms"][arm], arm) for name, model in report["models"].items()}
++        blocked = any(row[1] == arm for row in report["blockers"])
++        arm_raw = sum(x["raw_outside"] for x in weights.values())
++        raw_outside += arm_raw
++        arms[arm] = {"numerical": "PASS" if all(x["passed"] for x in weights.values()) and not blocked else "HOLD",
++                     "weights": weights, "raw_outside": arm_raw}
++    numeric = all(r["numerical"] == "PASS" for r in arms.values())
++    if (raw_outside != report["raw_outside"] or report["raw_status"] != ("WARN" if raw_outside else "PASS")
++            or report["numerical"] != ("NUMERICAL_READY" if numeric else "NUMERICAL_HOLD")):
++        raise ValueError("V100 numeric and raw-WARN summaries do not reproduce")
++    resources = report["resources"]
++    pairs = [(r["order"], r["arms"]["OFF"]["turn_seconds"], r["arms"]["AHR"]["turn_seconds"])
++             for r in resources["reports"]]
++    ratios, latency_pass = latency_ratios(pairs)
++    if (resources["shape"] != [1, 128] or resources["warmup"] != 20 or resources["repeats"] != 100
++            or resources["mode"] != "unfolded_native" or resources["ratios"] != ratios
++            or resources["matched_latency_pass"] is not latency_pass
++            or set(resources["B16_L128_training_memory"]) != set(ARMS)):
++        raise ValueError("V100 resource measurement identity differs")
++    for arm in ARMS:
++        row = resources["B16_L128_training_memory"][arm]
++        if (row["optimizer_updates"] != 0 or row["shape"] != [16, 128] or row["finite_gradients"] is not True
++                or set(row["denominators"].values()) != {2048}
++                or not row["forward_backward_seconds"] > 0 or not isfinite(row["forward_backward_seconds"])
++                or row["required_free_bytes"] - row["free_before_bytes"] != GIB - row["headroom_lower_bound_bytes"]):
++            raise ValueError("V100 B16 L128 resource evidence differs")
++        arms[arm]["resource"] = {k: row[k] for k in ("headroom_lower_bound_bytes", "required_free_bytes",
++                                                     "forward_backward_seconds")}
++    headroom = all(r["resource"]["headroom_lower_bound_bytes"] >= GIB for r in arms.values())
++    passed = headroom and latency_pass
++    if (resources["headroom_pass"] is not headroom or resources["passed"] is not passed
++            or report["resource_status"] != ("PASS" if passed else "HOLD")):
++        raise ValueError("V100 resource verdict does not reproduce")
++    status = "V100_SYNTHETIC_HOLD"
++    if numeric and passed:
++        status = "V100_SYNTHETIC_RAW_REVIEW" if raw_outside else "V100_SYNTHETIC_PASS"
++    return {"status": status, "sha256": expected_sha, "head": report["head"], "batch": batch, "date": date,
++            "plan_sha": report["plan_sha"], "sources_sha256": json_identity(report["source_sha256"]),
++            "environment": report["environment"], "arms": arms, "step_p95_ratios": ratios,
++            "raw_status": report["raw_status"], "resources": report["resource_status"],
++            "cpu_status": report["cpu_status"], "formal_best_online": "REMOTE_REQUIRED"}
++
++
++def certify(args, binding, environment, accept_raw_warning):
++    receipt = summarize(location(args.experiment_date, args.batch_id), args.target_receipt_sha or "",
++                        args.experiment_date, args.batch_id)
++    if (receipt["head"] != binding["head"] or receipt["plan_sha"] != binding["plan_sha"]
++            or receipt["sources_sha256"] != json_identity(binding["sources"])
++            or json_identity(receipt["environment"]) != json_identity(environment)):
++        raise ValueError("V100 receipt HEAD, sources, plan or live environment differs")
++    if receipt["status"] not in ("V100_SYNTHETIC_PASS", "V100_SYNTHETIC_RAW_REVIEW"):
++        raise ValueError("target V100 numerical or resource gate did not pass")
++    if receipt["status"] == "V100_SYNTHETIC_RAW_REVIEW" and accept_raw_warning is not True:
++        raise ValueError("target raw cumulative WARN requires explicit reviewer acknowledgement")
++    return receipt
+diff --git a/scripts/runtime/multidag_cl_v2_ahr/best_online.py b/scripts/runtime/multidag_cl_v2_ahr/best_online.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/runtime/multidag_cl_v2_ahr/best_online.py
+@@ -0,0 +1,221 @@
++"""Qualify one committed seed100 Best against native paths and registered V1."""
++from statistics import median
++from time import perf_counter
++
++import torch
++
++from datasets.iemocap.tav_full_audit_dataset import collate
++from scripts.runtime.multidag_cl_chain04.checks import load_verified, step_rows
++from scripts.runtime.multidag_cl_chain04.history import archive_evidence, reload_best
++from scripts.runtime.multidag_cl_chain04.synthetic import causal_and_domain, fixture
++from scripts.runtime.multidag_cl_deep_integrated_003.runtime import checked_input
++from scripts.runtime.multidag_cl_ta_v0.formal import json_identity
++
++from .protocol_a import prepare
++from .qualification import latency_ratios, stats
++from .reference import exact
++from .v100 import ATOL, RTOL, adapter, configure_online, latency, observe_native, prefixes, score_paths
++
++
++def row_key(row):
++    return tuple(row[key] for key in ("utterance_id", "dialogue_id", "position", "speaker", "true_label"))
++
++
++def dev_jobs(dev, tape, device):
++    samples = {row["dialogue_id"]: row for row in dev}
++    groups = tape["dev"]["1"]
++    order = [did for group in groups for did in group["dialogue_ids"]]
++    if len(order) != len(dev) or len(samples) != len(dev) or set(order) != set(samples):
++        raise ValueError("Best online requires the exact ordered Dev tape")
++    jobs = []
++    for group in groups:
++        batch = collate([samples[did] for did in group["dialogue_ids"]])
++        if int(batch["lengths"].sum()) != group["valid_targets"]:
++            raise ValueError("Dev tape target count differs")
++        keys = [(uid, did, t, int(batch["speaker_ids_int"][b, t]), int(batch["labels"][b, t]))
++                for b, (did, uids) in enumerate(zip(batch["dialogue_ids"], batch["utterance_ids"]))
++                for t, uid in enumerate(uids)]
++        exact(json_identity(list(zip(batch["dialogue_ids"], batch["utterance_ids"]))), group["sha256"])
++        jobs.append((checked_input(batch, device), keys))
++    return jobs
++
++
++@torch.inference_mode()
++def qualify_dev(interfaces, jobs, predictions, *, local=False, budget_check=None):
++    dense, online = interfaces
++    expected = {row_key(row): row for row in predictions}
++    if len(expected) != len(predictions):
++        raise ValueError("duplicate committed Best Dev identity")
++    checks, blockers, raw = [], [], 0
++    for number, (inputs, keys) in enumerate(jobs, 1):
++        if budget_check is not None:
++            budget_check()
++        paths = observe_native(dense, online, inputs)
++        if len(keys) != len(paths["dense"]["logits"]) or any(key not in expected for key in keys):
++            raise ValueError("committed Best differs from the Dev tape population")
++        reference = [expected.pop(key) for key in keys]
++        native = score_paths(paths)
++        raw += sum(r["raw_outside"] for r in native.values())
++        for route in ("scan", "step"):
++            if native[route]["blockers"]:
++                blockers.append([number, route, native[route]["blockers"]])
++        comparison = {}
++        for field in ("logits", "probabilities"):
++            actual = paths["dense"][field]
++            archived = actual.new_tensor([row[field] for row in reference], dtype=torch.float64)
++            comparison[field] = stats(actual, archived)
++            if comparison[field]["outside"]:
++                blockers.append([number, "committed_dense", field])
++        if paths["dense"]["logits"].argmax(-1).tolist() != [row["predicted_label"] for row in reference]:
++            blockers.append([number, "committed_dense", "argmax"])
++        if local and any(torch.count_nonzero(paths[route]["increment"]) for route in ("dense", "scan", "step")):
++            blockers.append([number, "LOCAL", "history_increment"])
++        # True single-dialogue prefixes at a fixed interior cut. Native Step
++        # is independently matched for every turn of the complete Dev tape.
++        starts = [0]
++        lengths = inputs["lengths"].tolist()
++        for length in lengths:
++            starts.append(starts[-1] + length)
++        prefix_checks = []
++        for b, length, prefix in prefixes(inputs):
++            if length != max(1, lengths[b] // 2):
++                continue
++            count = length
++            prefix_logits = dense.dense(**prefix).logits_ta[0]
++            base = paths["dense"]["logits"][starts[b]:starts[b]+count]
++            difference = stats(prefix_logits, base)
++            flips = int((prefix_logits.argmax(-1) != base.argmax(-1)).sum())
++            if difference["outside"] or flips:
++                blockers.append([number, "causal_dense_prefix", b])
++            prefix_checks.append({"dialogue": b, "length": count, "argmax_flips": flips, **difference})
++        checks.append({"batch": number, "targets": len(keys), "native": native,
++                       "committed_dense": comparison, "prefix": prefix_checks})
++    if expected:
++        raise ValueError("unvisited committed Best Dev targets")
++    return {"batches": checks, "targets": len(predictions), "blockers": blockers,
++            "raw_outside": raw, "numerical": "HOLD" if blockers else "PASS"}
++
++
++@torch.inference_mode()
++def _b16(interfaces, inputs, device, budget_check):
++    results = {}
++    for route, interface in zip(("dense", "scan"), interfaces):
++        call = getattr(interface, route)
++        torch.cuda.empty_cache()
++        torch.cuda.reset_peak_memory_stats(device)
++        call(**inputs)
++        for _ in range(20):
++            budget_check()
++            call(**inputs)
++        torch.cuda.synchronize(device)
++        times = []
++        for _ in range(100):
++            budget_check()
++            start = perf_counter()
++            call(**inputs)
++            torch.cuda.synchronize(device)
++            times.append(perf_counter() - start)
++        results[route] = {"seconds": times, "p50": median(times), "p95": sorted(times)[94],
++                          "targets_per_second": 100 * int(inputs["lengths"].sum()) / sum(times),
++                          "allocated": torch.cuda.max_memory_allocated(device),
++                          "reserved": torch.cuda.max_memory_reserved(device)}
++    return results
++
++
++def measure_resources(candidate, v1, jobs, device, arm, budget_check):
++    if not jobs or jobs[0][0]["attention_mask"].size(0) != 16:
++        return {"status": "REMOTE_REQUIRED", "reason": "registered natural Dev timings require the canonical B16 batch"}
++    streams = [turns for inputs, _ in jobs for turns in step_rows(inputs)]
++    if len(streams) != 20 or sum(map(len, streams)) != 980:
++        return {"status": "REMOTE_REQUIRED", "reason": "registered natural Dev timing cohort is incomplete"}
++    modes = {"OFF": v1, arm: candidate}
++    groups = []
++    for order in ("AB", "BA", "AB"):
++        measured = {}
++        for name in (("OFF", arm) if order == "AB" else (arm, "OFF")):
++            model = modes[name]
++            measured[name] = {"synthetic_step": latency(model[1], device, budget_check=budget_check),
++                              "natural_dev_step": latency(model[1], device, streams=streams, budget_check=budget_check),
++                              "canonical_b16_dev": _b16(model, jobs[0][0], device, budget_check)}
++        groups.append({"order": order, "arms": measured})
++    ratios = {}
++    for scope, n in (("synthetic_step", 12800), ("natural_dev_step", 980)):
++        series = [(row["order"], row["arms"]["OFF"][scope]["turn_seconds"], row["arms"][arm][scope]["turn_seconds"])
++                  for row in groups]
++        ratios[scope], _ = latency_ratios(series, n=n)
++    passed = arm != "AHR" or all(r <= 1.25 for values in ratios.values() for r in values)
++    return {"status": "PASS" if passed else "HOLD", "groups": groups, "step_p95_ratios": ratios,
++            "matched_latency_policy": "AHR_1.25" if arm == "AHR" else "SCIENTIFIC_CONTROL_DESCRIPTIVE",
++            "scope": "device_resident_FP32_features_to_logits", "natural_dev_cohort": [20, 980]}
++
++
++def certify_best(args, bind, desc, result, run, tape, environment, budget_check):
++    """Enter only after the distinct externally approved Best action and result SHA."""
++    recipe = desc["recipe"]
++    exact(json_identity(recipe["runtime"]["data_identity"]), args.data_sha or "")
++    exact(result["checkpoints"]["best_model.pt"], args.best_sha or "")
++    runtime, actual_tape, cert = prepare(bind, args, verify_weights=False)
++    budget_check()
++    if (json_identity(actual_tape) != json_identity(tape) or runtime.identity != recipe["runtime"]
++            or any(json_identity(cert[k]) != json_identity(desc["certificate"][k]) for k in cert)):
++        raise ValueError("Best runtime, historical inputs or sampler differ from the approved preflight")
++    seed = bind["config"]["seed"]
++    start = perf_counter()
++    state = load_verified(run / "checkpoints/best_model.pt", args.best_sha)
++    runtime.validate_checkpoint(state)
++    if state["epoch"] != result["best_epoch"] or state["synthetic_only"] is not False:
++        raise ValueError("Best epoch or formal checkpoint scope differs")
++    model = runtime.model
++    model.load_state_dict(state["model_state_dict"], strict=True)
++    del state
++    model.eval()
++    candidate = adapter(model), adapter(model.deployment())
++    torch.cuda.synchronize(runtime.device)
++    candidate_load = perf_counter() - start
++    _, _, runs, _ = archive_evidence(args.original_archive, args.paired_archive)
++    budget_check()
++    start = perf_counter()
++    v1_dense, v1_online, v1_cert = reload_best(seed, runs[seed], runtime.device)
++    torch.cuda.synchronize(runtime.device)
++    v1_load = perf_counter() - start
++    expected_v1 = desc["certificate"]["weight_certificates"][str(seed)]
++    if any(v1_cert[k] != expected_v1[k] for k in ("training", "deployment", "files", "best_epoch", "selector")):
++        raise ValueError("V1 Best identity differs from the registered preflight")
++    settings = configure_online()
++    jobs = dev_jobs(runtime.dataset("dev"), tape, runtime.device)
++    if sum(len(keys) for _, keys in jobs) != 980:
++        raise ValueError("formal Best qualification requires all 980 certified Dev targets")
++    arms = {
++        args.arm: qualify_dev(candidate, jobs, result["Best"]["predictions"], local=args.arm == "LOCAL",
++                             budget_check=budget_check),
++        "OFF": qualify_dev((v1_dense, v1_online), jobs, runs[seed]["predictions"], budget_check=budget_check),
++    }
++    for name, pair in ((args.arm, candidate), ("OFF", (v1_dense, v1_online))):
++        budget_check()
++        try:
++            arms[name]["domain"] = causal_and_domain(pair[1], fixture(runtime.device)[0])
++        except (ValueError, AssertionError) as exc:
++            arms[name]["domain"] = {"status": "HOLD", "reason": str(exc)}
++            arms[name]["numerical"] = "HOLD"
++    raw = sum(item["raw_outside"] for item in arms.values())
++    try:
++        resource = measure_resources(candidate, (v1_dense, v1_online), jobs, runtime.device, args.arm, budget_check)
++    except (TimeoutError, torch.cuda.OutOfMemoryError) as exc:
++        resource = {"status": "HOLD", "reason": str(exc), "type": type(exc).__name__}
++    passed = all(item["numerical"] == "PASS" for item in arms.values()) and resource["status"] == "PASS"
++    status = "BEST_ONLINE_HOLD"
++    if resource["status"] == "REMOTE_REQUIRED" and all(item["numerical"] == "PASS" for item in arms.values()):
++        status = "REMOTE_REQUIRED"
++    elif passed:
++        status = "BEST_ONLINE_RAW_REVIEW" if raw else "BEST_ONLINE_PASS"
++    return {"status": status, "scope": "FORMAL_BEST_DEV_ONLY", "arm": args.arm, "seed": seed,
++            "batch": args.batch_id, "date": args.experiment_date, "run": bind["run"], "head": bind["head"],
++            "sources_sha256": json_identity(bind["sources"]), "environment": environment, "numeric_settings": settings,
++            "preflight_sha": args.preflight_sha, "target_receipt_sha": args.target_receipt_sha,
++            "result_sha": args.result_sha, "data_sha": args.data_sha, "best_sha": args.best_sha,
++            "best_epoch": result["best_epoch"], "v1_best_sha": v1_cert["files"]["best_model.pt"]["sha256"],
++            "weights_load_seconds": {args.arm: candidate_load, "OFF": v1_load}, "optimizer_updates": 0,
++            "criteria": {"atol": ATOL, "rtol": RTOL, "main_state_bytes": 12288},
++            "raw_status": "WARN" if raw else "PASS", "raw_outside": raw,
++            "mechanism": "NO_HISTORY_INCREMENT" if args.arm == "LOCAL" else "FROZEN_READOUT",
++            "arms": arms, "resources": resource, "scientific_decision": "OUTSIDE_ONLINE_QUALIFICATION"}
+diff --git a/scripts/workflows/benchmarks/run_merc_ahr_protocol_a.py b/scripts/workflows/benchmarks/run_merc_ahr_protocol_a.py
+--- a/scripts/workflows/benchmarks/run_merc_ahr_protocol_a.py
++++ b/scripts/workflows/benchmarks/run_merc_ahr_protocol_a.py
+@@ -4,9 +4,10 @@
+ import json
+ from pathlib import Path
+ import re
++from shutil import disk_usage
+ import subprocess
+ import sys
+-from time import time_ns
++from time import perf_counter, time, time_ns
+ 
+ import torch
+ 
+@@ -19,18 +20,23 @@
+ from scripts.runtime.multidag_cl_v2_ahr.protocol_a import (
+     ASSETS, EPOCHS, TARGETS, UPDATES, baseline_reference, config, config_path, prepare,
+ )
+-from scripts.runtime.multidag_cl_v2_ahr.reference import MANIFEST, digest, exact, freeze
++from scripts.runtime.multidag_cl_v2_ahr import best_online, target_receipt, v100
++from scripts.runtime.multidag_cl_v2_ahr.reference import MANIFEST, decode, digest, exact, freeze
+ from scripts.runtime.multidag_cl_v2_ahr.spec import CALENDARS, HEAD, ROOT
+ from scripts.workflows.benchmarks.original_dev_stage_b import batch_lock
+ from scripts.workflows.benchmarks.run_merc_v2_ahr import atomic, checked, monitor, read
+ from scripts.workflows.benchmarks.run_merc_v2_r03 import git, history
++from scripts.workflows.benchmarks.run_merc_deep_integrated_003 import profile_shape
+ from utils.output_paths import resolve_output_paths
+ 
+ TASK = "MERC-AHR-SOL-001"
+ GROUP = "merc_v2_ahr"
+ GUARD = ROOT / "scripts/dev/check_workstream.py"
+-ACTIONS = ("plan", "preflight", "status", "run", "resume-training", "analyze", "resume-analysis", "collect", "verify")
++ACTIONS = ("plan", "preflight", "status", "run", "resume-training", "analyze", "resume-analysis", "collect", "verify",
++           "best-online")
++TARGET_ACTIONS = ("preflight", "run", "resume-training", "best-online")
+ CHECKPOINTS = {"best_model.pt", "last_model.pt", "deploy_state_dict.pt"}
++CORE_SECONDS, A1_SECONDS, REPLAY_UPDATES = 40 * 3600, 2 * 3600, 210
+ 
+ 
+ def arguments(argv=None):
+@@ -46,12 +52,20 @@
+     p.add_argument("--preflight-sha")
+     p.add_argument("--journal-sha")
+     p.add_argument("--result-sha")
++    p.add_argument("--target-receipt-sha", help="SHA of this date and batch's full V100 qualification.json")
++    p.add_argument("--accept-raw-warning", action="store_true")
++    p.add_argument("--arm-gpu-seconds", type=int, help="reviewer-allocated arm GPU budget")
++    p.add_argument("--batch-gpu-seconds", type=int, help="reviewer-allocated remaining GPU budget for this batch")
++    p.add_argument("--best-sha", help="approved committed Best checkpoint SHA")
++    p.add_argument("--data-sha", help="data identity SHA returned by the arm preflight")
+     p.add_argument("--stop-after", type=int, choices=(1, 2), help="synthetic interruption rehearsal only")
+     args = p.parse_args(argv)
+     if args.action not in ("plan", "status") and args.arm is None:
+         p.error("each transaction requires its own explicit --arm")
+     if args.stop_after is not None and (not args.synthetic or args.action != "run"):
+         p.error("--stop-after is valid only for synthetic run")
++    if args.synthetic and args.action == "best-online":
++        p.error("best-online is a separately approved formal Dev action")
+     for name, path in ASSETS.items():
+         setattr(args, name, ROOT / path)
+     return args
+@@ -79,7 +93,7 @@
+                                        "updates_batch": 3 * UPDATES, "targets_batch": 3 * TARGETS,
+                                        "original_A1_initial_updates": UPDATES, "original_C1_conditional_updates": 2 * UPDATES,
+                                        "advance_if_approved_updates": 2 * UPDATES, "advance_if_approved_targets": 2 * TARGETS},
+-            "dependencies": ["approved per-arm receipts", "frozen V1 certificates and seed100 tape",
++            "dependencies": ["approved per-arm receipts", "batch-bound V100 target receipt", "frozen V1 certificates and seed100 tape",
+                              "manual GPT review of proposed C1 advance", "single-card serial resource allocation"],
+             "authorization": "PENDING", **HOLD}
+ 
+@@ -88,6 +102,7 @@
+     head = git("rev-parse", "HEAD")
+     frozen = freeze(synthetic=args.synthetic)
+     files = source_hashes(ROOT, (Path(__file__).resolve(), ROOT / MANIFEST, GUARD,
++                                Path(v100.__file__).resolve(),
+                                 *(ROOT / config_path(arm) for arm in MODES),
+                                 ROOT / "docs/research/merc_chain04/HISTORICAL_WEIGHTS.csv",
+                                 ROOT / "configs/multidag_cl/deep_integrated_003/seed100.yaml",
+@@ -111,7 +126,9 @@
+ def approve(args, batch):
+     """Reject before opening any historical path. The SHA is supplied by the reviewer."""
+     if args.synthetic:
+-        if args.approval_file is not None or args.approval_sha is not None:
++        if (args.approval_file is not None or args.approval_sha is not None or args.target_receipt_sha
++                or args.best_sha or args.data_sha or args.accept_raw_warning
++                or args.arm_gpu_seconds is not None or args.batch_gpu_seconds is not None):
+             raise ValueError("formal approval cannot be applied to a synthetic arm")
+         return "SYNTHETIC_ONLY"
+     if (args.approval_file is None or not args.approval_sha
+@@ -119,15 +136,78 @@
+         raise ValueError("independent stage-specific approval file, SHA and approved full HEAD required")
+     raw = args.approval_file.read_bytes()
+     exact(digest(raw), args.approval_sha)
+-    from scripts.runtime.multidag_cl_v2_ahr.reference import decode
+-    expected = {"schema": "ahr_external_approval_v1", "task": TASK, "action": args.action,
++    expected = {"schema": "ahr_external_approval_v2", "task": TASK, "action": args.action,
+                 "head": args.approved_head, "plan_sha": json_identity(batch), "batch": args.batch_id,
+                 "date": args.experiment_date, "arm": args.arm, "seed": 100, "scope": batch["scope"],
+                 "preflight_sha": args.preflight_sha, "result_sha": args.result_sha,
+-                "journal_sha": args.journal_sha, **HOLD}
++                "journal_sha": args.journal_sha, "target_receipt_sha": args.target_receipt_sha,
++                "accept_raw_warning": args.accept_raw_warning, "arm_gpu_seconds": args.arm_gpu_seconds,
++                "batch_gpu_seconds": args.batch_gpu_seconds, "best_sha": args.best_sha, "data_sha": args.data_sha, **HOLD}
+     if json_identity(decode(raw)) != json_identity(expected):
+         raise ValueError("approval does not bind this action, arm, HEAD and batch receipts")
++    if args.action in TARGET_ACTIONS:
++        if not re.fullmatch("[0-9a-f]{64}", args.target_receipt_sha or ""):
++            raise ValueError("formal GPU action requires a batch-bound target receipt SHA")
++        arm_limit = A1_SECONDS if args.arm == "AHR" and args.action != "best-online" else CORE_SECONDS
++        if (not 0 < (args.arm_gpu_seconds or 0) <= arm_limit
++                or not args.arm_gpu_seconds <= (args.batch_gpu_seconds or 0) <= CORE_SECONDS):
++            raise ValueError("explicit approved arm and remaining batch GPU budget required")
++    if args.action == "best-online" and any(not re.fullmatch("[0-9a-f]{64}", sha or "")
++                                           for sha in (args.best_sha, args.data_sha)):
++        raise ValueError("Best online approval requires the Best and data identity SHAs")
+     return args.approval_sha
++
++
++def live_storage(device, directory, free_gpu_required, disk_estimate):
++    free, _ = torch.cuda.mem_get_info(device)
++    disk = disk_usage(directory).free
++    required_disk = (6 * disk_estimate + 4) // 5
++    if free < free_gpu_required or disk < required_disk:
++        raise ValueError("live GPU headroom or output disk (20% margin) is insufficient")
++    return {"gpu_free_bytes": free, "gpu_required_free_bytes": free_gpu_required,
++            "disk_free_bytes": disk, "disk_estimate_bytes": disk_estimate, "disk_required_free_bytes": required_disk}
++
++
++def training_preflight(runtime, cert, target, args, directory):
++    record = cert["structure"]
++    length = max(128, record["max_train_length"], record["max_dev_length"])
++    with torch.random.fork_rng(devices=[runtime.device.index]):
++        profile = profile_shape(runtime, [length] * 16)
++    if profile["optimizer_updates"] or not profile["resource_pass"]:
++        raise ValueError("worst-case synthetic training shape failed the registered headroom contract")
++    card = target["arms"][args.arm]["resource"]
++    required = max(card["required_free_bytes"], profile["estimated_required_bytes"])
++    # Last may embed Best. Reserve four full training envelopes, a deployment,
++    # and a separate metadata/analysis allocation before applying the 20% margin.
++    disk_estimate = 4 * (9 * runtime.parameter_count * 4) + 4 * runtime.deployment_parameter_count + (64 << 20)
++    memory = live_storage(runtime.device, directory, required, disk_estimate)
++    training = profile["forward_seconds"] + profile["backward_seconds"]
++    evaluation = profile["evaluation_seconds"]
++    # Full-batch bound for 210 updates, 30*(7 Fit + 2 Dev), and 2*2 endpoint evals.
++    # An additional training pass per update reserves time for AdamW, transfers and diagnostics.
++    estimate = 2 * UPDATES * max(training, card["forward_backward_seconds"]) + (9 * EPOCHS + 4) * evaluation
++    if estimate >= args.arm_gpu_seconds:
++        raise ValueError("estimated full arm work exceeds its approved GPU budget")
++    return {"shape_probe": profile, "storage": memory, "estimated_gpu_seconds": estimate,
++            "arm_gpu_seconds": args.arm_gpu_seconds, "batch_gpu_seconds": args.batch_gpu_seconds}
++
++
++def elapsed_gpu(state):
++    started = state.get("gpu_window_started")
++    return state.get("gpu_seconds", 0) + (max(0, time() - started) if started is not None else 0)
++
++
++def batch_spend(directory):
++    seconds, replay = 0., 0
++    for arm in MODES:
++        path = directory.parent / arm.lower()
++        state = status(path)
++        seconds += elapsed_gpu(state) + state.get("best_online_gpu_seconds", 0)
++        journal = path / "journal.json"
++        if journal.is_file():
++            value = read(journal)
++            replay += value["executed"] - value["completed"]
++    return seconds, replay
+ 
+ 
+ def status(paths):
+@@ -178,6 +258,10 @@
+     if not args.synthetic:
+         torch.set_num_threads(24)
+     bind = binding(args, batch, run)
++    target = None
++    if not args.synthetic and action in TARGET_ACTIONS:
++        device, environment = v100.target_environment()
++        target = target_receipt.certify(args, bind, environment, args.accept_raw_warning)
+     descriptor_path, tape_path, state_path = (directory / n for n in ("descriptor.json", "sampler_tape.json", "state.json"))
+     result_path, journal_path = run / "result.json", directory / "journal.json"
+ 
+@@ -187,19 +271,31 @@
+         return record
+ 
+     if action == "preflight":
++        started = perf_counter()
+         runtime, tape, cert = prepare(bind, args, verify_weights=not args.synthetic)
++        target_fields = {}
++        if target is not None:
++            profile = training_preflight(runtime, cert, target, args, directory)
++            if perf_counter() - started + batch_spend(directory)[0] + profile["estimated_gpu_seconds"] >= args.batch_gpu_seconds:
++                raise ValueError("estimated work exceeds the approved remaining batch GPU budget")
++            cert.update(target_gpu=target, training_resources=profile)
++            target_fields = {"target_receipt_sha": target["sha256"], "target_raw_status": target["raw_status"],
++                             "data_sha": json_identity(runtime.data_identity), "gpu_seconds": perf_counter() - started}
+         desc = descriptor(runtime, tape, cert, bind)
+         atomic(tape_path, tape)
+         atomic(descriptor_path, desc)
+         return commit({}, status="PREFLIGHT_SYNTHETIC_ONLY" if args.synthetic else "STRUCTURE_PREFLIGHT_PASS",
+                       arm=args.arm, run=run.name, preflight_sha=sha256_file(descriptor_path),
+                       authorization=authorization, real_updates=0, real_forwards=0,
+-                      formal_best_online="REMOTE_REQUIRED")
++                      formal_best_online="REMOTE_REQUIRED", **target_fields)
+     exact(sha256_file(descriptor_path), args.preflight_sha or "")
+     desc, tape, previous = read(descriptor_path), read(tape_path), status(directory)
+     exact(sha256_file(tape_path), desc["tape_sha"])
+     if json_identity(desc["binding"]) != json_identity(bind):
+         raise ValueError("source, arm, batch or environment changed after preflight")
++    if target is not None and (desc["certificate"].get("target_gpu") != target
++                               or previous.get("target_receipt_sha") != target["sha256"]):
++        raise ValueError("target V100 receipt differs from the approved arm preflight")
+     base = {**previous, "authorization": authorization}
+     if action in ("run", "resume-training"):
+         resume = action == "resume-training"
+@@ -207,8 +303,25 @@
+             "PREFLIGHT_SYNTHETIC_ONLY", "STRUCTURE_PREFLIGHT_PASS")
+         if previous["status"] not in stages or run.exists() != resume or result_path.exists():
+             raise ValueError("run phase or output collision")
++        last_complete = 0
+         if resume:
+             exact(sha256_file(journal_path), args.journal_sha or "")
++            last_complete = read(journal_path)["completed"]
++        spent, start, window = 0., perf_counter(), None
++        if target is not None:
++            resource = desc["certificate"]["training_resources"]
++            storage = resource["storage"]
++            if (args.arm_gpu_seconds != resource["arm_gpu_seconds"] or args.batch_gpu_seconds != resource["batch_gpu_seconds"]):
++                raise ValueError("approved GPU budget changed since structure preflight")
++            total_spent, replay = batch_spend(directory)
++            if replay > REPLAY_UPDATES:
++                raise ValueError("shared 210-update failure reserve exhausted")
++            live_storage(device, directory, storage["gpu_required_free_bytes"], storage["disk_estimate_bytes"])
++            spent = elapsed_gpu(previous)
++            window = min(args.arm_gpu_seconds - spent, args.batch_gpu_seconds - total_spent)
++            estimate_remaining = resource["estimated_gpu_seconds"] * (UPDATES - last_complete) / UPDATES
++            if not 0 <= estimate_remaining < window:
++                raise ValueError("remaining arm work exceeds the approved GPU time")
+         runtime, actual_tape, cert = prepare(bind, args, verify_weights=False)
+         rebuilt = descriptor(runtime, actual_tape, cert, bind)
+         keys = ("binding", "tape_sha", "recipe")
+@@ -217,24 +330,75 @@
+             raise ValueError("runtime or historical inputs differ from preflight")
+         log = monitor(runtime, directory, run, resume)
+         observed_update = runtime.train_step
+-        runtime.train_step = lambda batch: runtime.paired_update(batch, observed_update)
++        def within_budget():
++            if window is not None and perf_counter() - start >= window:
++                raise TimeoutError("approved arm or batch GPU time exhausted")
++        def update(batch):
++            within_budget()
++            if target is not None and replay + log["executed"] - log["completed"] - sum(log["rollbacks"]) >= REPLAY_UPDATES:
++                raise TimeoutError("remaining shared fault reserve cannot cover another in-flight update")
++            return runtime.paired_update(batch, observed_update)
++        runtime.train_step = update
++        if target is not None:
++            original_evaluate = runtime.evaluate
++            def evaluate(*args, **kwargs):
++                within_budget()
++                return original_evaluate(*args, **kwargs)
++            runtime.evaluate = evaluate
++            base.update(gpu_seconds=spent, gpu_window_started=time() - (perf_counter() - start))
+         commit(base, status="TRAINING")
+         try:
+             train_arm(runtime, run, epochs=desc["recipe"]["expected_epochs"], resume=resume, stop_after=args.stop_after)
++            within_budget()
+             fields = {k: log[k] for k in ("completed", "executed", "exposures", "rollbacks")}
++            if target is not None:
++                fields.update(gpu_seconds=spent + perf_counter() - start, gpu_window_started=None)
+             fields["journal_sha"] = sha256_file(journal_path)
+             if args.stop_after is not None:
+                 return commit(base, status="PAUSED", **fields)
+             checked_result(run, desc, tape, directory)
+             return commit(base, status="TRAINING_COMMITTED", result_sha=sha256_file(result_path), **fields)
+         except BaseException as exc:
++            cost = {"gpu_seconds": spent + perf_counter() - start, "gpu_window_started": None} if target is not None else {}
+             commit(base, status="INVALID" if result_path.exists() or isinstance(exc, ValueError) else "INTERRUPTED",
+-                   journal_sha=sha256_file(journal_path), executed=log["executed"], completed=log["completed"])
++                   journal_sha=sha256_file(journal_path), executed=log["executed"], completed=log["completed"], **cost)
+             raise
+ 
+     exact(sha256_file(result_path), args.result_sha or "")
+     exact(previous["result_sha"], args.result_sha)
+     exact(sha256_file(journal_path), previous["journal_sha"])
++    if action == "best-online":
++        exact(json_identity(desc["recipe"]["runtime"]["data_identity"]), args.data_sha or "")
++        result = read(result_path)
++        exact(result["checkpoints"]["best_model.pt"], args.best_sha or "")
++        if previous["status"] not in ("TRAINING_COMMITTED", "PUBLISHED", "ANALYSIS_FAILED"):
++            raise ValueError("Best online requires a committed formal training result")
++        evidence = paths_for(args, args.arm).review_root / args.arm.lower() / "best_online.json"
++        if owned(evidence):
++            raise FileExistsError("formal Best online evidence already exists")
++        if batch_spend(directory)[0] + args.arm_gpu_seconds > args.batch_gpu_seconds:
++            raise ValueError("Best online allocation exceeds the remaining batch GPU budget")
++        checked_result(run, desc, tape, directory)
++        evidence.parent.mkdir(parents=True, exist_ok=True)
++        started = perf_counter()
++        def within_best_budget():
++            if perf_counter() - started >= args.arm_gpu_seconds:
++                raise TimeoutError("approved Best online GPU time exhausted")
++        try:
++            review = best_online.certify_best(args, bind, desc, result, run, tape, environment, within_best_budget)
++        except BaseException as exc:
++            commit(previous, formal_best_online="REMOTE_REQUIRED" if isinstance(exc, FileNotFoundError) else "BEST_ONLINE_HOLD",
++                   best_online_gpu_seconds=previous.get("best_online_gpu_seconds", 0) + perf_counter() - started)
++            raise
++        elapsed = perf_counter() - started
++        if elapsed > args.arm_gpu_seconds:
++            review.update(status="BEST_ONLINE_HOLD", budget="EXCEEDED")
++        atomic(evidence, {**review, **HOLD, "authorization": authorization, "gpu_seconds": elapsed})
++        sealed = {"status": review["status"], "sha256": sha256_file(evidence),
++                  "path": evidence.as_posix(), **HOLD}
++        commit(previous, formal_best_online=review["status"], best_online_receipt=sealed,
++               best_online_gpu_seconds=previous.get("best_online_gpu_seconds", 0) + elapsed)
++        return sealed
+     checked_result(run, desc, tape, directory)
+     if action in ("analyze", "resume-analysis"):
+         allowed = ("TRAINING_COMMITTED",) if action == "analyze" else ("ANALYSIS_FAILED", "ANALYZING")
+@@ -293,9 +457,11 @@
+     run = paths.run_root
+     with ExitStack() as locks:
+         # Same arm always takes its own lock. Real CUDA work also shares one GPU lock.
+-        if not args.synthetic and args.action in ("preflight", "run", "resume-training"):
+-            owned(paths.output_base / ".merc_ahr_v100.lock")
+-            locks.enter_context(batch_lock(paths.output_base / ".merc_ahr_v100.lock"))
++        if not args.synthetic and args.action in TARGET_ACTIONS:
++            lock_path = v100.TARGET_ROOT / ".gpu.lock"
++            owned(lock_path.relative_to(ROOT))
++            lock_path.parent.mkdir(parents=True, exist_ok=True)
++            locks.enter_context(batch_lock(lock_path))
+         occupied = [owned(p) for p in (directory, run, target)]
+         if args.action == "preflight":
+             if any(occupied):
+@@ -323,7 +489,9 @@
+     try:
+         result = execute(args)
+         print(json.dumps(result, allow_nan=False))
+-        return 0
++        if result["status"] == "REMOTE_REQUIRED":
++            return 3
++        return 2 if result["status"] == "BEST_ONLINE_HOLD" else 0
+     except (Exception, KeyboardInterrupt) as exc:
+         state = "REMOTE_REQUIRED" if isinstance(exc, FileNotFoundError) and not args.synthetic else "REJECTED"
+         print(json.dumps({"status": state, "action": args.action, "arm": args.arm, "detail": str(exc)}), file=sys.stderr)
+diff --git a/tests/models/multidag_cl/v2_ahr/test_fix01_target.py b/tests/models/multidag_cl/v2_ahr/test_fix01_target.py
+new file mode 100644
+--- /dev/null
++++ b/tests/models/multidag_cl/v2_ahr/test_fix01_target.py
+@@ -0,0 +1,281 @@
++"""FIX-01 target wiring regression. All report and input fixtures are synthetic."""
++from copy import deepcopy
++from pathlib import Path
++from types import SimpleNamespace
++from uuid import uuid4
++
++import pytest
++import torch
++
++from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import HOLD
++from scripts.analysis.models.multidag_cl.v2_ahr_protocol_a import encode
++from scripts.runtime.multidag_cl_ta_v0.formal import json_identity
++from scripts.runtime.multidag_cl_v2_ahr import best_online, target_receipt, v100
++from scripts.runtime.multidag_cl_v2_ahr.protocol_a import prepare
++from scripts.runtime.multidag_cl_v2_ahr.reference import digest
++from scripts.workflows.benchmarks import run_merc_ahr_protocol_a as cli
++
++DATE = "20261212"
++HEAD = "a" * 40
++ENV = {"gpu": "synthetic-fixture-device", "torch": "synthetic-fixture-build"}
++SOURCES = {"fixture.py": "b" * 64}
++
++
++@pytest.fixture(autouse=True)
++def one_thread():
++    threads = torch.get_num_threads()
++    torch.set_num_threads(1)
++    yield
++    torch.set_num_threads(threads)
++
++
++@pytest.fixture
++def folder():
++    path = Path("tmp/MERC-AHR-SOL-001-fix-01") / ("test_" + uuid4().hex[:10])
++    path.mkdir(parents=True, exist_ok=False)
++    return path
++
++
++def test_resource_probe_calls_real_backward_outside_inference(monkeypatch):
++    fixture, make_model = v100.fixture, v100.make_model
++    forwards, gradients, timings = [], [], []
++    for name in ("empty_cache", "synchronize", "reset_peak_memory_stats"):
++        monkeypatch.setattr(torch.cuda, name, lambda *a: None)
++    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (15 << 30, 16 << 30))
++    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda device: 100)
++    monkeypatch.setattr(torch.cuda, "max_memory_reserved", lambda device: 200)
++    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda device: 150)
++
++    def reduced(device, *, lengths, **kwargs):
++        if len(lengths) > 1:
++            assert lengths == (128,) * 16
++            assert not torch.is_inference_mode_enabled()
++            lengths = (2, 3)
++        return fixture(device, lengths=lengths, **kwargs)
++
++    def instrumented(arm):
++        model = make_model(arm)
++        def record(_module, _args, output):
++            forwards.append((arm, torch.is_inference_mode_enabled(), output.logits_ta.grad_fn is not None))
++            output.logits_ta.register_hook(lambda grad: gradients.append((arm, bool(grad.isfinite().all()))))
++        model.register_forward_hook(record)
++        return model
++
++    class TinyState:
++        def storage_bytes(self):
++            return {"sums": 12288}
++
++    class TimingOnly:
++        def initial_state(self):
++            return TinyState()
++
++        def step(self, state, **inputs):
++            timings.append(torch.is_inference_mode_enabled())
++            return None, state
++
++    monkeypatch.setattr(v100, "fixture", reduced)
++    monkeypatch.setattr(v100, "make_model", instrumented)
++    report = v100.resource_probe({arm: (None, TimingOnly()) for arm in v100.ARMS}, torch.device("cpu"))
++    assert forwards == [(arm, False, True) for arm in v100.ARMS]
++    assert gradients == [(arm, True) for arm in v100.ARMS]
++    assert timings and all(timings)
++    assert report["headroom_pass"] and all(row["finite_gradients"] for row in report["B16_L128_training_memory"].values())
++    with torch.inference_mode(), pytest.raises(RuntimeError, match="inference mode"):
++        v100.training_memory(torch.device("cpu"))
++
++
++def report_fixture(batch, plan_sha, *, raw=False, hold=False, resource_hold=False):
++    metric = {"values": 1, "outside": 0, "max_tolerance_ratio": 0.1}
++    stress = {"values": 2048 * 2 * 384, "outside": 0, "max_tolerance_ratio": 0.1}
++    domains = {"interleaved_dialogues": 2, "state_immutable": True, "reset": True, "rejections": {"bad_state": "rejected"}}
++    runs = {}
++    counted_raw = 0
++    for weights in ("initial", "synthetic_checkpoint"):
++        arms = {}
++        for arm in v100.ARMS:
++            errors = {key: dict(metric) for key in ("U", "C", "anchor_logits", "difference", "increment", "logits",
++                      "probabilities", *(f"{k}{i}" for k in ("c", "H", "M") for i in range(1, 5)),
++                      *(f"{k}_{i}" for k in ("normalized", "raw") for i in range(4)))}
++            blocked = hold and arm == "AHR"
++            warn = raw and arm == "AHR"
++            if blocked:
++                errors["logits"].update(outside=1, max_tolerance_ratio=1.1)
++            if warn:
++                errors["raw_0"].update(outside=1, max_tolerance_ratio=1.1)
++            widths = {"U": 1920, "C": 1920, "difference": 300, "logits": 6, "probabilities": 6,
++                      "anchor_logits": 6, "increment": 6, **{f"c{i}": 1 for i in range(1, 5)}}
++            def routes(count):
++                row = {"errors": {key: {**value, "values": count * widths.get(key, 768)} for key, value in errors.items()},
++                       "argmax_flips": 0, "blockers": ["logits"] if blocked else [], "raw_outside": int(warn)}
++                return {route: row for route in ("scan", "step", "fixed_x")}
++            regular = {case: routes(count) for case, count in target_receipt.REGULAR_TARGETS.items()}
++            prefixes = {case: routes(int(case.rsplit("/", 1)[-1])) for case in target_receipt.PREFIXES}
++            counted_raw += int(warn) * 3 * (len(regular) + len(prefixes))
++            arms[arm] = {"regular": regular, "prefixes": prefixes, "domain": domains,
++                         "stress": {str(i): {"raw": stress, "normalized": stress} for i in range(4)}}
++        runs[weights] = {"arms": arms}
++    ratio = 1.3 if resource_hold else 1.1
++    timings = [{"order": order, "arms": {"OFF": {"turn_seconds": [1.] * 12800},
++                                        "AHR": {"turn_seconds": [ratio] * 12800}}}
++               for order in ("AB", "BA", "AB")]
++    card = {"optimizer_updates": 0, "shape": [16, 128], "finite_gradients": True,
++            "denominators": {"hard_ce": 2048}, "forward_backward_seconds": 0.5,
++            "required_free_bytes": 2 << 30, "free_before_bytes": 3 << 30, "headroom_lower_bound_bytes": 2 << 30}
++    return {"schema": "ahr_v100_synthetic_v2", "scope": "V100_SYNTHETIC_ONLY", "date": DATE, "batch": batch,
++            "head": HEAD, "environment": ENV, "source_sha256": SOURCES, "plan_sha": plan_sha,
++            "atol": v100.ATOL, "rtol": v100.RTOL, "numeric_settings": target_receipt.ONLINE_SETTINGS,
++            "cpu_status": "NUMERICAL_HOLD", "real_inputs": 0, "real_updates": 0, "frozen": {"raw_pass": True},
++            "models": runs, "blockers": [], "raw_outside": counted_raw, "raw_status": "WARN" if raw else "PASS",
++            "numerical": "NUMERICAL_HOLD" if hold else "NUMERICAL_READY", "resource_status": "HOLD" if resource_hold else "PASS",
++            "resources": {"shape": [1, 128], "warmup": 20, "repeats": 100, "mode": "unfolded_native",
++                          "reports": timings, "ratios": [ratio] * 3, "matched_latency_pass": not resource_hold,
++                          "headroom_pass": True, "passed": not resource_hold,
++                          "B16_L128_training_memory": {arm: card for arm in v100.ARMS}}}
++
++
++@pytest.mark.parametrize("failure", ("SHA256", "HEAD", "sources", "environment", "batch", "numerical", "resource", "WARN"))
++def test_formal_run_rejects_invalid_target_before_real_preparation(folder, monkeypatch, failure):
++    batch = {"identity": "fixture"}
++    args = cli.arguments(["run", "--arm", "AHR", "--experiment-date", DATE, "--batch-id", "fake-target"])
++    path = folder / "qualification.json"
++    report = report_fixture(args.batch_id, json_identity(batch), hold=failure == "numerical",
++                            resource_hold=failure == "resource", raw=failure == "WARN")
++    binding = {"head": HEAD, "plan_sha": json_identity(batch), "sources": SOURCES}
++    observed = ENV
++    if failure == "HEAD":
++        report["head"] = "f" * 40
++    if failure == "sources":
++        report["source_sha256"] = {"old.py": "b" * 64}
++    if failure == "environment":
++        observed = {**ENV, "gpu": "other-device"}
++    if failure == "batch":
++        report["batch"] = "other"
++    path.write_bytes(encode(report))
++    args.target_receipt_sha = "0" * 64 if failure == "SHA256" else digest(path.read_bytes())
++    monkeypatch.setattr(cli, "binding", lambda *a: binding)
++    monkeypatch.setattr(v100, "target_environment", lambda: (torch.device("cpu"), observed))
++    monkeypatch.setattr(target_receipt, "location", lambda *a: path)
++    def fail_on_real(*a, **kw):
++        pytest.fail("formal runtime accepted invalid V100 qualification")
++    monkeypatch.setattr(cli, "prepare", fail_on_real)
++    with pytest.raises(ValueError, match=failure):
++        cli.execute_arm(args, batch, folder, folder / "run", folder / "analysis", "fixture-reviewer")
++
++
++def test_compact_summary_and_explicit_raw_review(folder, monkeypatch, capsys):
++    path = folder / "qualification.json"
++    path.write_bytes(encode(report_fixture("fake-target", "c" * 64, raw=True)))
++    sha = digest(path.read_bytes())
++    monkeypatch.setattr(target_receipt, "location", lambda *a: (Path.cwd() / path))
++    assert v100.main(["--summary", "--batch-id", "fake-target", "--experiment-date", DATE, "--receipt-sha", sha]) == 0
++    assert '"status": "V100_SYNTHETIC_RAW_REVIEW"' in capsys.readouterr().out
++    receipt = target_receipt.certify(SimpleNamespace(batch_id="fake-target", experiment_date=DATE, target_receipt_sha=sha),
++                                     {"head": HEAD, "plan_sha": "c" * 64, "sources": SOURCES}, ENV, True)
++    assert receipt["raw_status"] == "WARN" and receipt["cpu_status"] == "NUMERICAL_HOLD"
++    assert set(receipt["arms"]) == set(v100.ARMS) and receipt["step_p95_ratios"] == [1.1] * 3
++
++
++def test_formal_run_reaches_runtime_only_with_matching_preflight_and_target(folder, monkeypatch):
++    date, batch = DATE, {"identity": "fixture"}
++    args = cli.arguments(["run", "--arm", "SKIP", "--experiment-date", date, "--batch-id", "fake-target",
++                          "--arm-gpu-seconds", "300", "--batch-gpu-seconds", "600"])
++    binding = {"head": HEAD, "plan_sha": json_identity(batch), "sources": SOURCES}
++    path = folder / "qualification.json"
++    path.write_bytes(encode(report_fixture(args.batch_id, binding["plan_sha"])))
++    args.target_receipt_sha = digest(path.read_bytes())
++    target = target_receipt.summarize(path, args.target_receipt_sha, date, args.batch_id)
++    tape = {"scope": "fixture-only"}
++    resource = {"arm_gpu_seconds": 300, "batch_gpu_seconds": 600, "estimated_gpu_seconds": 100,
++                "storage": {"gpu_required_free_bytes": 2 << 30, "disk_estimate_bytes": 100}}
++    desc = {"binding": binding, "certificate": {"target_gpu": target, "training_resources": resource},
++            "tape_sha": digest(encode(tape))}
++    cli.atomic(folder / "descriptor.json", desc)
++    cli.atomic(folder / "sampler_tape.json", tape)
++    cli.atomic(folder / "state.json", {"status": "STRUCTURE_PREFLIGHT_PASS", "target_receipt_sha": target["sha256"], **HOLD})
++    preflight = digest((folder / "descriptor.json").read_bytes())
++    monkeypatch.setattr(cli, "binding", lambda *a: binding)
++    monkeypatch.setattr(v100, "target_environment", lambda: (torch.device("cpu"), ENV))
++    monkeypatch.setattr(target_receipt, "location", lambda *a: path)
++    monkeypatch.setattr(cli, "batch_spend", lambda *a: (0, 0))
++    monkeypatch.setattr(cli, "live_storage", lambda *a: {})
++    class CheckedBoundary(Exception):
++        pass
++    def next_stage(*a, **kw):
++        raise CheckedBoundary()
++    monkeypatch.setattr(cli, "prepare", next_stage)
++    args.preflight_sha = "f" * 64
++    with pytest.raises(ValueError, match="SHA256"):
++        cli.execute_arm(args, batch, folder, folder / "run", folder / "analysis", "fixture-reviewer")
++    args.preflight_sha = preflight
++    with pytest.raises(CheckedBoundary):
++        cli.execute_arm(args, batch, folder, folder / "run", folder / "analysis", "fixture-reviewer")
++
++
++def test_best_online_separate_authorization_and_committed_identity(folder, monkeypatch):
++    args = cli.arguments(["best-online", "--arm", "LOCAL", "--experiment-date", DATE, "--batch-id", "fake-best"])
++    plan = cli.plan(args)
++    with pytest.raises(ValueError, match="independent"):
++        cli.execute(args)
++    bind = {"head": HEAD, "plan_sha": json_identity(plan), "sources": SOURCES, "run": "fixture"}
++    env, target = ENV, {"sha256": "f" * 64}
++    args.target_receipt_sha = target["sha256"]
++    args.arm_gpu_seconds, args.batch_gpu_seconds = 40, 80
++    desc = {"binding": bind, "recipe": {"runtime": {"data_identity": {"kind": "fixture"}}},
++            "certificate": {"target_gpu": target}}
++    args.data_sha = json_identity(desc["recipe"]["runtime"]["data_identity"])
++    tape = {"fixture": "dev"}
++    desc["tape_sha"] = digest(encode(tape))
++    result = {"checkpoints": {"best_model.pt": "9" * 64}}
++    run = folder / "run"
++    run.mkdir()
++    for file, value in ((folder / "descriptor.json", desc), (folder / "sampler_tape.json", tape),
++                        (run / "result.json", result), (folder / "journal.json", {"executed": 6, "completed": 6})):
++        cli.atomic(file, value)
++    args.preflight_sha, args.result_sha = (digest((p).read_bytes()) for p in (folder / "descriptor.json", run / "result.json"))
++    args.best_sha = "a" * 64
++    state = {"status": "PUBLISHED", "target_receipt_sha": target["sha256"], "archive_sha": "2" * 64,
++             "result_sha": args.result_sha, "journal_sha": digest((folder / "journal.json").read_bytes()), **HOLD}
++    cli.atomic(folder / "state.json", state)
++    monkeypatch.setattr(cli, "binding", lambda *a: bind)
++    monkeypatch.setattr(v100, "target_environment", lambda: (torch.device("cpu"), env))
++    monkeypatch.setattr(target_receipt, "certify", lambda *a: target)
++    monkeypatch.setattr(cli, "batch_spend", lambda *a: (0, 0))
++    monkeypatch.setattr(cli, "paths_for", lambda *a: SimpleNamespace(review_root=folder / "review"))
++    monkeypatch.setattr(cli, "checked_result", lambda *a: None)
++    entered = []
++    def fixture_qualification(*a):
++        entered.append(True)
++        return {"status": "BEST_ONLINE_RAW_REVIEW", "scope": "SYNTHETIC_ONLY"}
++    monkeypatch.setattr(best_online, "certify_best", fixture_qualification)
++    with pytest.raises(ValueError, match="SHA256"):
++        cli.execute_arm(args, plan, folder, run, folder / "analysis", "fixture-reviewer")
++    assert not entered
++    args.best_sha = "9" * 64
++    correct_data = args.data_sha
++    args.data_sha = "8" * 64
++    with pytest.raises(ValueError, match="SHA256"):
++        cli.execute_arm(args, plan, folder, run, folder / "analysis", "fixture-reviewer")
++    assert not entered
++    args.data_sha = correct_data
++    sealed = cli.execute_arm(args, plan, folder, run, folder / "analysis", "fixture-reviewer")
++    assert sealed["status"] == "BEST_ONLINE_RAW_REVIEW" and entered == [True]
++    stored = cli.status(folder)
++    assert stored["status"] == "PUBLISHED" and stored["archive_sha"] == state["archive_sha"]
++    assert stored["formal_best_online"] == "BEST_ONLINE_RAW_REVIEW"
++
++
++def test_best_comparison_real_dense_scan_step_with_synthetic_dev():
++    bind = {"synthetic_only": True, "config": cli.config("LOCAL"), "head": HEAD}
++    runtime, tape, _ = prepare(bind, None, verify_weights=False)
++    predicted = runtime.endpoint_report()["predictions"]
++    model = runtime.model.eval()
++    jobs = best_online.dev_jobs(runtime.dataset("dev"), tape, torch.device("cpu"))
++    interfaces = v100.adapter(model), v100.adapter(model.deployment())
++    result = best_online.qualify_dev(interfaces, jobs, predicted, local=True)
++    assert result["numerical"] == "PASS" and result["targets"] == 7
++    broken = deepcopy(predicted)
++    broken[0]["logits"][0] += .1
++    rejected = best_online.qualify_dev(interfaces, jobs, broken, local=True)
++    assert [1, "committed_dense", "logits"] in rejected["blockers"]
++    assert best_online.measure_resources(interfaces, interfaces, jobs, torch.device("cpu"), "LOCAL", lambda: None)[
++        "status"] == "REMOTE_REQUIRED"
+diff --git a/tests/models/multidag_cl/v2_ahr/test_sol_protocol_a.py b/tests/models/multidag_cl/v2_ahr/test_sol_protocol_a.py
+--- a/tests/models/multidag_cl/v2_ahr/test_sol_protocol_a.py
++++ b/tests/models/multidag_cl/v2_ahr/test_sol_protocol_a.py
+@@ -42,11 +42,14 @@
+     with pytest.raises(ValueError, match="independent"):
+         cli.execute(args)
+     args.approved_head = "b" * 40
++    args.target_receipt_sha, args.arm_gpu_seconds, args.batch_gpu_seconds = "c" * 64, 7200, 12000
+     plan = cli.plan(args)
+-    doc = {"schema": "ahr_external_approval_v1", "task": cli.TASK, "action": args.action,
++    doc = {"schema": "ahr_external_approval_v2", "task": cli.TASK, "action": args.action,
+            "head": args.approved_head, "plan_sha": json_identity(plan), "batch": args.batch_id,
+            "date": args.experiment_date, "arm": args.arm, "seed": 100, "scope": plan["scope"],
+-           "preflight_sha": None, "result_sha": None, "journal_sha": None, **HOLD}
++           "preflight_sha": None, "result_sha": None, "journal_sha": None, "target_receipt_sha": args.target_receipt_sha,
++           "accept_raw_warning": False, "arm_gpu_seconds": 7200, "batch_gpu_seconds": 12000,
++           "best_sha": None, "data_sha": None, **HOLD}
+     args.approval_file = Path("tmp/MERC-AHR-SOL-001") / (batch + "_synthetic_approval.json")
+     args.approval_file.parent.mkdir(parents=True, exist_ok=True)
+     args.approval_file.write_bytes(analysis.encode(doc))

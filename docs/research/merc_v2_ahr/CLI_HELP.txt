@@ -1,0 +1,28 @@
+usage: run_merc_v2_ahr.py [-h] --batch-id BATCH_ID --synthetic
+                          [--arm {OFF,AHR,SKIP,LOCAL}]
+                          [--profile {tiny,calendar}]
+                          [--authorize {preflight,training,analysis}]
+                          [--receipt RECEIPT] [--resume-sha RESUME_SHA]
+                          [--result-sha RESULT_SHA]
+                          {plan,preflight,run,status,resume-training,analyze,resume-analysis,collect,verify,replot}
+
+Synthetic-only transactions. This entry point has no real-data or remote
+option.
+
+positional arguments:
+  {plan,preflight,run,status,resume-training,analyze,resume-analysis,collect,verify,replot}
+
+optional arguments:
+  -h, --help            show this help message and exit
+  --batch-id BATCH_ID   new lowercase synthetic namespace
+  --synthetic
+  --arm {OFF,AHR,SKIP,LOCAL}
+                        explicit synthetic arm
+  --profile {tiny,calendar}
+  --authorize {preflight,training,analysis}
+  --receipt RECEIPT     external preflight descriptor SHA256
+  --resume-sha RESUME_SHA
+                        independently retained journal SHA256 required for
+                        training restart
+  --result-sha RESULT_SHA
+                        committed result SHA256 for zero-update operations

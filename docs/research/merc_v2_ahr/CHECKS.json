@@ -1,0 +1,179 @@
+{
+  "task": "MERC-AHR-S00-01",
+  "scope": "CPU synthetic only",
+  "test_policy": "HOLD",
+  "test_loader_built": 0,
+  "test_labels_inspected": 0,
+  "test_forward_count": 0,
+  "test_evaluation_count": 0,
+  "test_checkpoint_selection_count": 0,
+  "guard": {
+    "command": "python -B scripts/dev/check_workstream.py multidag",
+    "exit": 0,
+    "before": "PASS",
+    "after": "PASS",
+    "branch": "feat/multidag-cl-paper-reimplementation",
+    "head": "15c3b5672f562f16e53b3703322d8a106cb3fc77"
+  },
+  "git_read_only": {
+    "commands": [
+      "git --no-optional-locks diff --stat",
+      "git --no-optional-locks diff --cached --stat",
+      "git --no-optional-locks status --porcelain -unormal"
+    ],
+    "exit": 0,
+    "status_scope_preserved": 71,
+    "staged_diff": "EMPTY",
+    "existing_tracked_diff": "UNCHANGED",
+    "notes": "LF/CRLF warnings, status access warnings on old pytest directories retained"
+  },
+  "environment": {
+    "device": "cpu",
+    "numpy": "2.0.1",
+    "platform": "Windows",
+    "python": "3.9.25",
+    "threads": 1,
+    "torch": "2.6.0+cpu"
+  },
+  "pytest": [
+    {
+      "command": "python -B -m pytest -v -s --tb=short -p no:cacheprovider tests/models/multidag_cl/v2_ahr/test_math.py",
+      "exit": 1,
+      "passed": 6,
+      "failed": 6,
+      "skipped": 0,
+      "log": "math_dev.log"
+    },
+    {
+      "command": "python -B -m pytest -v -s --tb=short -p no:cacheprovider tests/models/multidag_cl/v2_ahr/test_math.py tests/models/multidag_cl/v2_ahr/test_online.py",
+      "exit": 0,
+      "passed": 24,
+      "failed": 0,
+      "skipped": 0,
+      "log": "numeric_dev.log"
+    },
+    {
+      "command": "python -B -m pytest -v -s --tb=short -p no:cacheprovider tests/models/multidag_cl/v2_ahr/test_runtime.py",
+      "exit": 1,
+      "passed": 3,
+      "failed": 2,
+      "skipped": 0,
+      "log": "runtime_dev.log"
+    },
+    {
+      "command": "python -B -m pytest -v -s --tb=short -p no:cacheprovider tests/models/multidag_cl/v2_ahr/test_runtime.py tests/models/multidag_cl/v2_ahr/test_archive.py",
+      "exit": 0,
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "log": "recovery_dev.log"
+    },
+    {
+      "command": "python -B -m pytest -v -s --tb=short -p no:cacheprovider tests/models/multidag_cl/v2_ahr",
+      "exit": 0,
+      "passed": 39,
+      "failed": 0,
+      "skipped": 0,
+      "log": "PYTEST_FINAL.log"
+    }
+  ],
+  "cli_help": {
+    "invocation": "python -B -m scripts.workflows.benchmarks.run_merc_v2_ahr --help",
+    "exit": 0
+  },
+  "synthetic_cli": {
+    "exact_commands": "CALENDAR.log",
+    "exit_by_action": {
+      "plan": 0,
+      "preflight": 0,
+      "run": 0,
+      "status": 0,
+      "analyze": 0,
+      "collect": 0,
+      "verify": 0,
+      "replot": 0
+    },
+    "successful_workflow": true
+  },
+  "supplementary": [
+    {
+      "command": "RECHECK.md section 1 via python -B -",
+      "exit": 0,
+      "evidence": "NUMERICS.json"
+    },
+    {
+      "command": "RECHECK.md section 2 via python -B -",
+      "exit": 0,
+      "evidence": [
+        "CALENDAR_RECHECK.json",
+        "STATE_RECHECK.json"
+      ]
+    },
+    {
+      "command": "RECHECK.md section 3 via python -B -",
+      "exit": 2,
+      "evidence": {
+        "scope": "S00_SYNTHETIC_ONLY",
+        "final_output": true,
+        "normalized_outside": {
+          "synthetic_Best": 8,
+          "synthetic_initial": 7
+        },
+        "fixed_x_normalized_outside": {
+          "synthetic_Best": 0,
+          "synthetic_initial": 0
+        },
+        "stress_normalized_outside": 0,
+        "stress_raw_outside": 44251,
+        "numerical_gate": "HOLD",
+        "deployment_authorized": false,
+        "S01": false,
+        "exit_code": 2
+      }
+    }
+  ],
+  "historical_fixture": "artificial schema only. No real inputs.",
+  "frozen_lf_count": 151,
+  "F0": 73,
+  "active_repository_imports": 143,
+  "formal_raw": "FAIL Windows manifest; Ubuntu REMOTE_REQUIRED",
+  "negative_cases": [
+    "illegal speaker or state",
+    "NaN/Inf/shape/padding/device",
+    "unregistered mode or key",
+    "untrusted hash or corrupt archive",
+    "interrupted update and publication",
+    "wrong endpoint, selector, logits, probabilities, sampler or RNG",
+    "authorization, lock, duplicate action"
+  ],
+  "issues": [
+    {
+      "event": "development FP64 reference used FP32-only TrackCore",
+      "exit": 1,
+      "resolution": "independent FP64 reference; original gate unchanged"
+    },
+    {
+      "event": "development read of nonexistent scripts/runtime/multidag_cl_deep_integrated_003/model.py",
+      "exit": 1,
+      "resolution": "correct model path listed in INTERFACE_MAP.csv"
+    },
+    {
+      "event": "math_dev and runtime_dev findings",
+      "resolution": "TEST_REPORT.md"
+    }
+  ],
+  "real_unrun": [
+    "V1 checkpoint and archive identity, Train/Dev projection, synthetic-vs-real pairing: ASSET_UNAVAILABLE",
+    "V100 memory, real preflight, resource and streaming measurements: REMOTE_REQUIRED",
+    "real training, inference, Test, remote, Git write: outside authorization"
+  ],
+  "cost": {
+    "gpu_hours": 0,
+    "real_balance": 0,
+    "synthetic_executed": 307,
+    "synthetic_training_exposures": 11580,
+    "cpu_measurement_envelope_hours": 0.3868,
+    "scope": "elapsed TASK_STATE creation through ONLINE_GATE including idle and authoring, not process CPU time. Per-run times in BUDGET.csv; overlapping jobs not summed."
+  },
+  "conclusion": "HOLD_NORMALIZED_STATE_WAIT_GPT"
+}

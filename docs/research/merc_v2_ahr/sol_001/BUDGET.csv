@@ -1,0 +1,11 @@
+scope,actual_updates,actual_target_exposures,note
+final_three_arm_cli,18,522,three final published arms only
+development_three_arm_cli,18,522,"prior synthetic rehearsals, preserved separately"
+final_pytest,38,,"25 older OFF/AHR lifecycle incl 1 rollback, five OFF/ON single steps, 8 SOL updates"
+development_pytest,38,,"same executed model paths, one authorization fixture setup failed due to ACL"
+CPU_observation_dry_run,1,6,one deterministic synthetic weight fixture
+actual_real,0,0,no real or remote execution
+proposed_formal_AHR,210,144900,pending GPT
+proposed_formal_SKIP,210,144900,pending GPT
+proposed_formal_LOCAL,210,144900,pending GPT
+proposed_formal_total,630,434700,pending GPT

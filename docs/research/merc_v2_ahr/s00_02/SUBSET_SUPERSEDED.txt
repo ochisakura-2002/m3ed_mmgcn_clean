@@ -1,0 +1,4 @@
+SUPERSEDED. Incomplete scope before prefix checks. Invalid for release.
+python -B -m scripts.runtime.multidag_cl_v2_ahr.numerical_gate --synthetic --batch-id audit01 --assess ordered
+{"online_qualification": "NUMERICAL_READY", "blockers": [], "raw_step_outside": 7410, "raw_stress_outside": 44251, "raw_status": "WARN", "route": "ordered", "scope": "CPU_SYNTHETIC_ONLY", "synthetic_training": "S00_01_COMMITTED_REUSED", "synthetic_analysis": "S00_01_PUBLISHED_REUSED", "evidence_sha256": "f4de7c3384b8256ea15d1244bca49eed830b4d7522c291a1717ad83a8cca0a32", "formal_authorization": false, "deployment_permitted": false}
+exit=0 elapsed=93.2987714

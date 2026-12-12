@@ -1,0 +1,18 @@
+{
+  "scope": "S00_SYNTHETIC_ONLY",
+  "final_output": true,
+  "normalized_outside": {
+    "synthetic_Best": 8,
+    "synthetic_initial": 7
+  },
+  "fixed_x_normalized_outside": {
+    "synthetic_Best": 0,
+    "synthetic_initial": 0
+  },
+  "stress_normalized_outside": 0,
+  "stress_raw_outside": 44251,
+  "numerical_gate": "HOLD",
+  "deployment_authorized": false,
+  "S01": false,
+  "exit_code": 2
+}

@@ -1,0 +1,12 @@
+﻿scope,executed_steps,epoch_committed,isolated_steps,discarded_steps,replay_subset,invalid_epoch_subset,train_target_exposures,measured_wall_s,notes
+pilot_native_transaction,6,6,0,0,0,0,174,NA,"standalone tiny E1, no formal authorization"
+pilot_synthetic_cli,6,6,0,0,0,0,174,NA,tiny five-stage plus replot
+math_dev,0,0,0,0,0,0,0,6.391,"6 failed comparisons, no updates"
+numeric_dev,0,0,0,0,0,0,0,20.694,math and online
+runtime_dev,25,24,0,1,1,6,744,17.548,"includes invalid AHR resume E3, retained costs only"
+recovery_dev,30,24,5,1,1,0,969,23.333,four tiny trajectories and five first steps
+final_suite,30,24,5,1,1,0,969,46.882,four tiny trajectories and five first steps
+s00calendar01,210,210,0,0,0,0,8550,70.807,"30x7 synthetic, includes separate CLI processes"
+other_math_rechecks,0,0,0,0,0,0,0,NA,"forward/backward only, OFF RNG playback, no step"
+CPU_SYNTHETIC_TOTAL,307,294,10,3,3,6,11580,NA,"actual = epoch + isolated + discarded, replay and invalid are subsets"
+REAL_TOTAL,0,0,0,0,0,0,0,0,"authorized 0, remaining 0, GPU hours 0, forward 0, real load 0, Test 0"

@@ -1,16 +1,21 @@
 """FIX-01 target wiring regression. All report and input fixtures are synthetic."""
 from copy import deepcopy
+from io import BytesIO
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import torch
 
+from models.experimental.v2_ahr import folded
+from models.experimental.v2_ahr.online import Session
 from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import HOLD
 from scripts.analysis.models.multidag_cl.v2_ahr_protocol_a import encode
 from scripts.runtime.multidag_cl_ta_v0.formal import json_identity
-from scripts.runtime.multidag_cl_v2_ahr import best_online, target_receipt, v100
+from scripts.runtime.multidag_cl_v2_ahr import best_online, folded_target, target_receipt, v100
+from scripts.runtime.multidag_cl_v2_ahr.folded_evidence import observe_folded, score_folded
 from scripts.runtime.multidag_cl_v2_ahr.protocol_a import prepare
 from scripts.runtime.multidag_cl_v2_ahr.reference import digest
 from scripts.workflows.benchmarks import run_merc_ahr_protocol_a as cli
@@ -133,6 +138,192 @@ def report_fixture(batch, plan_sha, *, raw=False, hold=False, resource_hold=Fals
                           "B16_L128_training_memory": {arm: card for arm in v100.ARMS}}}
 
 
+@pytest.mark.parametrize("weight", ["initial", "synthetic_checkpoint"])
+def test_folded_roundtrip_and_actual_native_dense_comparison(weight):
+    original = v100.make_model("AHR").eval()
+    provenance = {}
+    if weight == "synthetic_checkpoint":
+        snapshot, provenance = v100.synthetic_checkpoint()
+        original.load_state_dict(snapshot, strict=True)
+    before = folded.parameter_sha(original.state_dict())
+    raw, seal = folded_target.make_artifact(original, weight, provenance.get("serialized_sha256"))
+    meta = seal["identity"]
+    online = folded.load(raw, expected_sha256=seal["sha256"], expected_identity=meta)
+    assert before == folded.parameter_sha(original.state_dict()) == meta["source_parameters_sha256"]
+    assert all(not p.requires_grad for p in online.model.parameters())
+    w = original.classifier[0].weight.double().split(384, dim=1)
+    for i, relation in enumerate(original.base.graph_core.readouts):
+        s, o = (w[i + 1] @ relation.weight.double()).float().chunk(2, dim=1)
+        assert torch.equal(online.model.readout.same.split(384, dim=1)[i], s)
+        assert torch.equal(online.model.readout.other.split(384, dim=1)[i], o)
+    assert sum(p.numel() for p in online.model.parameters()) == 1608694
+    payload = torch.load(BytesIO(raw), weights_only=True)
+    assert not any("graph_core" in name or "auxiliary" in name for name in payload["weights"])
+    with pytest.raises(ValueError, match="state keys differ"):
+        original.load_state_dict(payload["weights"])
+    with pytest.raises(ValueError, match="artifact SHA256"):
+        folded.load(raw + b"x", expected_sha256=seal["sha256"], expected_identity=meta)
+    with pytest.raises(ValueError, match="provenance"):
+        folded.load(raw, expected_sha256=seal["sha256"], expected_identity={**meta, "seed": 42})
+    payload["weights"]["readout.same"][0, 0] += 1
+    edited = BytesIO()
+    torch.save(payload, edited)
+    with pytest.raises(ValueError, match="parameter SHA256"):
+        folded.load(edited.getvalue(), expected_sha256=digest(edited.getvalue()), expected_identity=meta)
+    inputs, _ = v100.fixture(torch.device("cpu"), lengths=(8, 5))
+    reference = v100.adapter(original)
+    scores = score_folded(observe_folded(reference, online, inputs))
+    native = v100.score_paths(v100.observe_native(reference, v100.adapter(original.deployment()), inputs))
+    for name, route in scores.items():
+        assert route["argmax_flips"] == 0
+        assert set(route["blockers"]) <= set(native[name]["blockers"])
+        assert {"a_C", "a_U", "difference", "logits", "probabilities"} <= route["errors"].keys()
+        assert set(route["diagnostic_errors"]) == {"U", "C"}
+
+    def perturb(_module, _args, out):
+        y, a_c, a_u, delta, direct = out
+        return y, a_c + 0.001, a_u + 0.001, delta, direct
+
+    with torch.inference_mode():
+        handle = online.model.readout.register_forward_hook(perturb)
+        try:
+            scores = score_folded(observe_folded(reference, online, inputs))
+        finally:
+            handle.remove()
+    assert all({"a_C", "a_U"} <= set(row["blockers"]) and "logits" not in row["blockers"] for row in scores.values())
+    turn = v100.step_rows(inputs)[0][3]
+    first = Session.start(online, "first")
+    second = Session.start(online, "second")
+    with pytest.raises(ValueError, match="wrong stream"):
+        first.advance(online, stream_id="second", model_hash=second.model_hash, sequence=0, **turn)
+    with pytest.raises(ValueError, match="sequence"):
+        first.advance(online, stream_id="first", model_hash=first.model_hash, sequence=1, **turn)
+    direct, advanced = first.advance(online, stream_id="first", model_hash=first.model_hash, sequence=0, **turn)
+    assert advanced.state.storage_bytes()["sums"] == 12288
+    assert torch.equal(direct, online.step(online.initial_state(), **turn)[0])
+    # A count of 17 with zero-valued past is legal and still uses its actual position.
+    late = type(first.state)(first.state.sums, 17, (turn["speaker_id"],))
+    logits, _, view = online.step(type(late)(late.sums, late.count, late.speakers,
+                                           late.sums.new_zeros(2, 4, dtype=torch.bool)), **turn, observe=True)
+    assert view.strict_history.count_nonzero() == 0
+    with torch.inference_mode():
+        anchor = online.model.readout.anchor(view.h0) + online.model.readout.output.bias
+    assert torch.equal(logits, anchor)
+
+
+@pytest.fixture
+def folded_report(folder, monkeypatch):
+    root = Path.cwd() / folder / "folded"
+    monkeypatch.setattr(folded_target, "TARGET_ROOT", root)
+    args = cli.arguments(["preflight", "--arm", "AHR", "--experiment-date", DATE, "--batch-id", "new-target"])
+    batch = cli.plan(args)
+    bind = {"head": HEAD, "plan_sha": json_identity(batch), "sources": SOURCES, "deployment_gate": folded.SCHEMA}
+    report = report_fixture(args.batch_id, bind["plan_sha"], raw=True)
+    report.update(schema=folded_target.REPORT_SCHEMA, scope="V100_FOLDED_SYNTHETIC_ONLY", parent=folded_target.PARENT,
+                  checkpoint_provenance={"serialized_sha256": "2" * 64},
+                  folded_layout={"parameters": 1608694, "matrix_mac": 2156520, "main_state_bytes": 12288})
+    path = folded_target.location(DATE, args.batch_id)
+    folded_target.reserve_attempt(path.parent, bind, args)
+    original = v100.make_model("AHR").eval()
+    parent = {"checkpoint_provenance": report["checkpoint_provenance"], "models": {}}
+    for label, model in report["models"].items():
+        model["identity"] = {"shared": "fixture", "anchor_sha256": "3" * 64}
+        target = model["arms"]["AHR"]
+        target["domain"] = {**target["domain"], "zero_history_later_turn": True, "session_binding": True,
+                            "rejections": {key: "rejected" for key in ("wrong_stream", "wrong_deployment",
+                                                                      "repeated_sequence")}}
+        for section in ("regular", "prefixes"):
+            for routes in target[section].values():
+                removed = routes.pop("fixed_x")
+                report["raw_outside"] -= removed["raw_outside"]
+                for name in ("scan", "step"):
+                    row = deepcopy(routes[name])
+                    errors = row["errors"]
+                    row["diagnostic_errors"] = {key: errors.pop(key) for key in ("U", "C")}
+                    errors.update({key: dict(errors["difference"]) for key in ("a_C", "a_U")})
+                    routes[name] = row
+        parent["models"][label] = {"identity": model["identity"]}
+        raw, model["artifact"] = folded_target.make_artifact(
+            original, label, report["checkpoint_provenance"]["serialized_sha256"])
+        path.with_name(f"{label}.folded.pt").write_bytes(raw)
+    monkeypatch.setattr(folded_target, "parent_evidence", lambda: parent)
+    report["resources"].update(mode=folded_target.RESOURCE_MODE,
+                               timed_weights=folded_target.timing_identity(report["models"]["synthetic_checkpoint"]))
+    for group in report["resources"]["reports"]:
+        for item in group["arms"].values():
+            item["state"] = {"sums": 12288, "support": 0}
+    return path, args, bind, batch, report
+
+
+def test_folded_receipt_summary_preflight_and_refusals(folded_report, monkeypatch, capsys):
+    path, args, bind, batch, report = folded_report
+    args.accept_raw_warning = True
+    def issue(value):
+        cli.atomic(path, value)
+        args.target_receipt_sha = digest(path.read_bytes())
+    issue(report)
+    assert folded_target.main(["--summary", "--experiment-date", DATE, "--batch-id", args.batch_id,
+                               "--approved-head", HEAD, "--receipt-sha", args.target_receipt_sha]) == 0
+    assert "V100_FOLDED_SYNTHETIC_RAW_REVIEW" in capsys.readouterr().out
+    result = target_receipt.certify(args, bind, ENV, True)
+    assert result["step_p95_ratios"] == [1.1] * 3
+    with pytest.raises(ValueError, match="reviewer acknowledgement"):
+        target_receipt.certify(args, bind, ENV, False)
+    for key, value in (("head", "e" * 40), ("sources", {}), ("plan_sha", "e" * 64)):
+        with pytest.raises(ValueError, match="differs"):
+            target_receipt.certify(args, {**bind, key: value}, ENV, True)
+    with pytest.raises(ValueError, match="environment"):
+        target_receipt.certify(args, bind, {}, True)
+
+    monkeypatch.setattr(cli, "binding", lambda *args: bind)
+    monkeypatch.setattr(v100, "target_environment", lambda: (torch.device("cpu"), ENV))
+    def reached(*_args, **_kwargs):
+        raise RuntimeError("native preflight reached")
+    monkeypatch.setattr(cli, "prepare", reached)
+    with pytest.raises(RuntimeError, match="native preflight reached"):
+        cli.execute_arm(args, batch, path.parent, path.parent / "run", path.parent / "analysis", "fixture")
+    report["resources"]["ratios"] = [1.26, 1.1, 1.1]
+    report["resources"]["reports"][0]["arms"]["AHR"]["turn_seconds"] = [1.26] * 12800
+    report["resources"].update(passed=False, matched_latency_pass=False)
+    report["resource_status"] = "HOLD"
+    issue(report)
+    with pytest.raises(ValueError, match="gate did not pass"):
+        cli.execute_arm(args, batch, path.parent, path.parent / "run", path.parent / "analysis", "fixture")
+    issue(report_fixture(args.batch_id, bind["plan_sha"]))
+    with pytest.raises(ValueError, match="folded V100 receipt"):
+        target_receipt.certify(args, bind, ENV, True)
+    with pytest.raises(FileExistsError):
+        folded_target.reserve_attempt(path.parent.with_name("second-attempt"), bind, args)
+
+
+def test_folded_source_identity_is_independent_of_process_imports(monkeypatch):
+    before = cli.source_inventory()
+    unrelated = Path.cwd() / "scripts/runtime/multidag_cl_fastkill/runtime.py"
+    monkeypatch.setitem(sys.modules, "unrelated_runtime", SimpleNamespace(__file__=str(unrelated)))
+    assert cli.source_inventory() == before
+    assert cli.FOLD_SOURCE_DELTA <= before.keys()
+    assert unrelated.relative_to(Path.cwd()).as_posix() not in before
+
+
+def test_best_fold_conversion_requires_qualified_review(folder):
+    native = v100.make_model("AHR").eval()
+    path = folder / "best.folded.pt"
+    best_sha = "b" * 64
+    deploy, seal = best_online.convert_best(native, best_sha, path, torch.device("cpu"))
+    assert deploy.identity["source_scope"] == "formal_best"
+    review = {"scope": "FORMAL_BEST_DEV_ONLY", "arm": "AHR", "head": HEAD, "seed": 100, "best_sha": best_sha,
+              "resources": {"status": "PASS"}, "arms": {arm: {"numerical": "PASS"} for arm in ("AHR", "OFF")},
+              "status": "BEST_ONLINE_RAW_REVIEW", "folded_artifact": seal}
+    receipt = encode(review)
+    with pytest.raises(ValueError, match="externally reviewed"):
+        best_online.load_qualified_best(receipt, path.read_bytes(), receipt_sha=digest(receipt), head=HEAD, best_sha=best_sha)
+    online = best_online.load_qualified_best(receipt, path.read_bytes(), receipt_sha=digest(receipt), head=HEAD,
+                                             best_sha=best_sha, accept_raw_warning=True)
+    assert online.identity == deploy.identity
+    with pytest.raises(FileExistsError):
+        best_online.convert_best(native, best_sha, path, torch.device("cpu"))
+
+
 @pytest.mark.parametrize("failure", ("SHA256", "HEAD", "sources", "environment", "batch", "numerical", "resource", "WARN"))
 def test_formal_run_rejects_invalid_target_before_real_preparation(folder, monkeypatch, failure):
     batch = {"identity": "fixture"}
@@ -211,12 +402,14 @@ def test_formal_run_reaches_runtime_only_with_matching_preflight_and_target(fold
         cli.execute_arm(args, batch, folder, folder / "run", folder / "analysis", "fixture-reviewer")
 
 
-def test_best_online_separate_authorization_and_committed_identity(folder, monkeypatch):
-    args = cli.arguments(["best-online", "--arm", "LOCAL", "--experiment-date", DATE, "--batch-id", "fake-best"])
+@pytest.mark.parametrize("arm", ["AHR", "LOCAL"])
+def test_best_online_separate_authorization_and_committed_identity(folder, monkeypatch, arm):
+    args = cli.arguments(["best-online", "--arm", arm, "--experiment-date", DATE, "--batch-id", "fake-best"])
     plan = cli.plan(args)
     with pytest.raises(ValueError, match="independent"):
         cli.execute(args)
-    bind = {"head": HEAD, "plan_sha": json_identity(plan), "sources": SOURCES, "run": "fixture"}
+    bind = {"head": HEAD, "plan_sha": json_identity(plan), "sources": SOURCES, "run": "fixture",
+            "deployment_gate": folded.SCHEMA}
     env, target = ENV, {"sha256": "f" * 64}
     args.target_receipt_sha = target["sha256"]
     args.arm_gpu_seconds, args.batch_gpu_seconds = 40, 80
@@ -243,7 +436,9 @@ def test_best_online_separate_authorization_and_committed_identity(folder, monke
     monkeypatch.setattr(cli, "paths_for", lambda *a: SimpleNamespace(review_root=folder / "review"))
     monkeypatch.setattr(cli, "checked_result", lambda *a: None)
     entered = []
-    def fixture_qualification(*a):
+    def fixture_qualification(*a, **kwargs):
+        expected = {"folded_artifact": folder / "review/ahr/best.folded.pt"} if arm == "AHR" else {}
+        assert kwargs == expected
         entered.append(True)
         return {"status": "BEST_ONLINE_RAW_REVIEW", "scope": "SYNTHETIC_ONLY"}
     monkeypatch.setattr(best_online, "certify_best", fixture_qualification)
@@ -264,18 +459,24 @@ def test_best_online_separate_authorization_and_committed_identity(folder, monke
     assert stored["formal_best_online"] == "BEST_ONLINE_RAW_REVIEW"
 
 
-def test_best_comparison_real_dense_scan_step_with_synthetic_dev():
-    bind = {"synthetic_only": True, "config": cli.config("LOCAL"), "head": HEAD}
+@pytest.mark.parametrize("arm", ["AHR", "LOCAL"])
+def test_best_comparison_real_dense_scan_step_with_synthetic_dev(folder, arm):
+    bind = {"synthetic_only": True, "config": cli.config(arm), "head": HEAD}
     runtime, tape, _ = prepare(bind, None, verify_weights=False)
     predicted = runtime.endpoint_report()["predictions"]
     model = runtime.model.eval()
     jobs = best_online.dev_jobs(runtime.dataset("dev"), tape, torch.device("cpu"))
-    interfaces = v100.adapter(model), v100.adapter(model.deployment())
-    result = best_online.qualify_dev(interfaces, jobs, predicted, local=True)
+    if arm == "AHR":
+        deploy, _ = best_online.convert_best(model, "a" * 64, folder / "best.folded.pt", torch.device("cpu"))
+    else:
+        deploy = v100.adapter(model.deployment())
+    interfaces = v100.adapter(model), deploy
+    options = {"local": arm == "LOCAL", "folded_ahr": arm == "AHR"}
+    result = best_online.qualify_dev(interfaces, jobs, predicted, **options)
     assert result["numerical"] == "PASS" and result["targets"] == 7
     broken = deepcopy(predicted)
     broken[0]["logits"][0] += .1
-    rejected = best_online.qualify_dev(interfaces, jobs, broken, local=True)
+    rejected = best_online.qualify_dev(interfaces, jobs, broken, **options)
     assert [1, "committed_dense", "logits"] in rejected["blockers"]
-    assert best_online.measure_resources(interfaces, interfaces, jobs, torch.device("cpu"), "LOCAL", lambda: None)[
+    assert best_online.measure_resources(interfaces, interfaces, jobs, torch.device("cpu"), arm, lambda: None)[
         "status"] == "REMOTE_REQUIRED"

@@ -5,6 +5,7 @@ from time import perf_counter
 import torch
 
 from datasets.iemocap.tav_full_audit_dataset import collate
+from models.experimental.v2_ahr import folded
 from scripts.runtime.multidag_cl_chain04.checks import load_verified, step_rows
 from scripts.runtime.multidag_cl_chain04.history import archive_evidence, reload_best
 from scripts.runtime.multidag_cl_chain04.synthetic import causal_and_domain, fixture
@@ -12,9 +13,10 @@ from scripts.runtime.multidag_cl_deep_integrated_003.runtime import checked_inpu
 from scripts.runtime.multidag_cl_ta_v0.formal import json_identity
 
 from .protocol_a import prepare
+from .folded_evidence import folded_domain, observe_folded, score_folded
 from .qualification import latency_ratios, stats
-from .reference import exact
-from .v100 import ATOL, RTOL, adapter, configure_online, latency, observe_native, prefixes, score_paths
+from .reference import decode, digest, exact
+from .v100 import ATOL, RTOL, adapter, configure_online, latency, observe_native, prefixes, score_paths, stress
 
 
 def row_key(row):
@@ -41,20 +43,21 @@ def dev_jobs(dev, tape, device):
 
 
 @torch.inference_mode()
-def qualify_dev(interfaces, jobs, predictions, *, local=False, budget_check=None):
+def qualify_dev(interfaces, jobs, predictions, *, local=False, folded_ahr=False, budget_check=None):
     dense, online = interfaces
     expected = {row_key(row): row for row in predictions}
     if len(expected) != len(predictions):
         raise ValueError("duplicate committed Best Dev identity")
     checks, blockers, raw = [], [], 0
+    observe, score = (observe_folded, score_folded) if folded_ahr else (observe_native, score_paths)
     for number, (inputs, keys) in enumerate(jobs, 1):
         if budget_check is not None:
             budget_check()
-        paths = observe_native(dense, online, inputs)
+        paths = observe(dense, online, inputs)
         if len(keys) != len(paths["dense"]["logits"]) or any(key not in expected for key in keys):
             raise ValueError("committed Best differs from the Dev tape population")
         reference = [expected.pop(key) for key in keys]
-        native = score_paths(paths)
+        native = score(paths)
         raw += sum(r["raw_outside"] for r in native.values())
         for route in ("scan", "step"):
             if native[route]["blockers"]:
@@ -81,7 +84,7 @@ def qualify_dev(interfaces, jobs, predictions, *, local=False, budget_check=None
             if length != max(1, lengths[b] // 2):
                 continue
             count = length
-            prefix_logits = dense.dense(**prefix).logits_ta[0]
+            prefix_logits = (online.scan(**prefix) if folded_ahr else dense.dense(**prefix)).logits_ta[0]
             base = paths["dense"]["logits"][starts[b]:starts[b]+count]
             difference = stats(prefix_logits, base)
             flips = int((prefix_logits.argmax(-1) != base.argmax(-1)).sum())
@@ -149,8 +152,21 @@ def measure_resources(candidate, v1, jobs, device, arm, budget_check):
             "scope": "device_resident_FP32_features_to_logits", "natural_dev_cohort": [20, 980]}
 
 
-def certify_best(args, bind, desc, result, run, tape, environment, budget_check):
+def convert_best(model, checkpoint_sha, artifact, device):
+    """Called with the validated committed native Best. Publish and reload its deployment bytes."""
+    raw, metadata = folded.convert(model, checkpoint_sha256=checkpoint_sha, source_scope="formal_best")
+    sha = digest(raw)
+    with artifact.open("xb") as stream:
+        stream.write(raw)
+    online = folded.load(artifact.read_bytes(), expected_sha256=sha, expected_identity=metadata, device=device)
+    return online, {"sha256": sha, "identity": metadata, "file": artifact.name}
+
+
+def certify_best(args, bind, desc, result, run, tape, environment, budget_check, *, folded_artifact=None):
     """Enter only after the distinct externally approved Best action and result SHA."""
+    require_fold = args.arm == "AHR" and bind.get("deployment_gate") == folded.SCHEMA
+    if require_fold != (folded_artifact is not None):
+        raise ValueError("Best conversion path must match the approved deployment schema")
     recipe = desc["recipe"]
     exact(json_identity(recipe["runtime"]["data_identity"]), args.data_sha or "")
     exact(result["checkpoints"]["best_model.pt"], args.best_sha or "")
@@ -169,7 +185,12 @@ def certify_best(args, bind, desc, result, run, tape, environment, budget_check)
     model.load_state_dict(state["model_state_dict"], strict=True)
     del state
     model.eval()
-    candidate = adapter(model), adapter(model.deployment())
+    artifact = None
+    if folded_artifact is not None:
+        deployment, artifact = convert_best(model, args.best_sha, folded_artifact, runtime.device)
+    else:
+        deployment = adapter(model.deployment())
+    candidate = adapter(model), deployment
     torch.cuda.synchronize(runtime.device)
     candidate_load = perf_counter() - start
     _, _, runs, _ = archive_evidence(args.original_archive, args.paired_archive)
@@ -187,16 +208,25 @@ def certify_best(args, bind, desc, result, run, tape, environment, budget_check)
         raise ValueError("formal Best qualification requires all 980 certified Dev targets")
     arms = {
         args.arm: qualify_dev(candidate, jobs, result["Best"]["predictions"], local=args.arm == "LOCAL",
-                             budget_check=budget_check),
+                             folded_ahr=artifact is not None, budget_check=budget_check),
         "OFF": qualify_dev((v1_dense, v1_online), jobs, runs[seed]["predictions"], budget_check=budget_check),
     }
     for name, pair in ((args.arm, candidate), ("OFF", (v1_dense, v1_online))):
         budget_check()
         try:
-            arms[name]["domain"] = causal_and_domain(pair[1], fixture(runtime.device)[0])
+            domain = folded_domain if name == args.arm and artifact is not None else causal_and_domain
+            arms[name]["domain"] = domain(pair[1], fixture(runtime.device)[0])
         except (ValueError, AssertionError) as exc:
             arms[name]["domain"] = {"status": "HOLD", "reason": str(exc)}
             arms[name]["numerical"] = "HOLD"
+    if artifact is not None:
+        budget_check()
+        item = arms["AHR"]
+        item["stress"] = stress(deployment)
+        item["raw_outside"] += sum(row["raw"]["outside"] for row in item["stress"].values())
+        if any(row["normalized"]["outside"] for row in item["stress"].values()):
+            item["numerical"] = "HOLD"
+            item["blockers"].append(["folded", "2048_state_stress"])
     raw = sum(item["raw_outside"] for item in arms.values())
     try:
         resource = measure_resources(candidate, (v1_dense, v1_online), jobs, runtime.device, args.arm, budget_check)
@@ -218,4 +248,25 @@ def certify_best(args, bind, desc, result, run, tape, environment, budget_check)
             "criteria": {"atol": ATOL, "rtol": RTOL, "main_state_bytes": 12288},
             "raw_status": "WARN" if raw else "PASS", "raw_outside": raw,
             "mechanism": "NO_HISTORY_INCREMENT" if args.arm == "LOCAL" else "FROZEN_READOUT",
-            "arms": arms, "resources": resource, "scientific_decision": "OUTSIDE_ONLINE_QUALIFICATION"}
+            "arms": arms, "resources": resource, "scientific_decision": "OUTSIDE_ONLINE_QUALIFICATION",
+            **({"folded_artifact": artifact} if artifact is not None else {})}
+
+
+def load_qualified_best(receipt_bytes, artifact_bytes, *, receipt_sha, head, best_sha,
+                        device="cpu", accept_raw_warning=False):
+    """Consumer entry point for the externally reviewed Best online receipt and artifact."""
+    exact(digest(receipt_bytes), receipt_sha)
+    review = decode(receipt_bytes)
+    if (review["scope"] != "FORMAL_BEST_DEV_ONLY" or review["arm"] != "AHR"
+            or review["head"] != head or review["best_sha"] != best_sha
+            or review["resources"]["status"] != "PASS"
+            or any(review["arms"][arm]["numerical"] != "PASS" for arm in ("AHR", "OFF"))
+            or review["status"] not in ("BEST_ONLINE_PASS", "BEST_ONLINE_RAW_REVIEW")
+            or review["status"] == "BEST_ONLINE_RAW_REVIEW" and accept_raw_warning is not True):
+        raise ValueError("Best deployment requires a passing externally reviewed online receipt")
+    seal = review["folded_artifact"]
+    metadata = seal["identity"]
+    if (metadata.get("source_scope") != "formal_best" or metadata.get("seed") != review["seed"]
+            or metadata.get("checkpoint_sha256") != best_sha):
+        raise ValueError("folded Best artifact does not match the qualified native checkpoint")
+    return folded.load(artifact_bytes, expected_sha256=seal["sha256"], expected_identity=metadata, device=device)

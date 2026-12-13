@@ -11,16 +11,16 @@ from time import perf_counter, time, time_ns
 
 import torch
 
+from models.experimental.v2_ahr.folded import SCHEMA as FOLDED_SCHEMA
 from models.experimental.v2_ahr.model import MODES
 from scripts.analysis.models.multidag_cl import v2_ahr_protocol_a as analysis
 from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import HOLD, validate_hold
 from scripts.runtime.multidag_cl_e1.runtime import _epoch_identity, train_arm
-from scripts.runtime.multidag_cl_group_isolated.provenance import source_hashes
 from scripts.runtime.multidag_cl_ta_v0.formal import json_identity, sha256_file
 from scripts.runtime.multidag_cl_v2_ahr.protocol_a import (
     ASSETS, EPOCHS, TARGETS, UPDATES, baseline_reference, config, config_path, prepare,
 )
-from scripts.runtime.multidag_cl_v2_ahr import best_online, target_receipt, v100
+from scripts.runtime.multidag_cl_v2_ahr import best_online, folded_target, target_receipt, v100
 from scripts.runtime.multidag_cl_v2_ahr.reference import MANIFEST, decode, digest, exact, freeze
 from scripts.runtime.multidag_cl_v2_ahr.spec import CALENDARS, HEAD, ROOT
 from scripts.workflows.benchmarks.original_dev_stage_b import batch_lock
@@ -32,6 +32,17 @@ from utils.output_paths import resolve_output_paths
 TASK = "MERC-AHR-SOL-001"
 GROUP = "merc_v2_ahr"
 GUARD = ROOT / "scripts/dev/check_workstream.py"
+PARENT_CLOSURE = "docs/research/merc_v2_ahr/sol_001_fix_01/SOURCE_CLOSURE.json"
+PARENT_CLOSURE_LF_SHA = "c985476b07ecdd4f2de2e8e4453d924a4965bb463b7a12398686a410dcbe023e"
+FOLD_SOURCE_DELTA = {
+    "models/experimental/v2_ahr/folded.py",
+    "scripts/runtime/multidag_cl_v2_ahr/folded_evidence.py",
+    "scripts/runtime/multidag_cl_v2_ahr/folded_target.py",
+    "scripts/runtime/multidag_cl_v2_ahr/best_online.py",
+    "scripts/runtime/multidag_cl_v2_ahr/target_receipt.py",
+    "scripts/runtime/multidag_cl_v2_ahr/v100.py",
+    "scripts/workflows/benchmarks/run_merc_ahr_protocol_a.py",
+}
 ACTIONS = ("plan", "preflight", "status", "run", "resume-training", "analyze", "resume-analysis", "collect", "verify",
            "best-online")
 TARGET_ACTIONS = ("preflight", "run", "resume-training", "best-online")
@@ -98,25 +109,36 @@ def plan(args):
             "authorization": "PENDING", **HOLD}
 
 
+def source_inventory():
+    """The reviewed parent closure plus the fold, independent of launcher and import timing."""
+    raw = (ROOT / PARENT_CLOSURE).read_bytes()
+    exact(digest(raw.replace(b"\r\n", b"\n")), PARENT_CLOSURE_LF_SHA)
+    parent = decode(raw)
+    paths = (set(parent["base_files"]) |
+             {name for name in parent["cumulative_ahr_source"] if not name.startswith("tests/")} |
+             FOLD_SOURCE_DELTA | {PARENT_CLOSURE, MANIFEST, GUARD.relative_to(ROOT).as_posix()})
+    return {name: sha256_file(ROOT / name) for name in sorted(paths)}
+
+
 def binding(args, batch, run):
     head = git("rev-parse", "HEAD")
     frozen = freeze(synthetic=args.synthetic)
-    files = source_hashes(ROOT, (Path(__file__).resolve(), ROOT / MANIFEST, GUARD,
-                                Path(v100.__file__).resolve(),
-                                *(ROOT / config_path(arm) for arm in MODES),
-                                ROOT / "docs/research/merc_chain04/HISTORICAL_WEIGHTS.csv",
-                                ROOT / "configs/multidag_cl/deep_integrated_003/seed100.yaml",
-                                ROOT / "configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml"))
+    files = source_inventory()
     if not args.synthetic:
+        parent_head = folded_target.PARENT["head"]
         if (head != args.approved_head or not re.fullmatch("[0-9a-f]{40}", head)
                 or subprocess.run(["git", "--no-optional-locks", "merge-base", "--is-ancestor", HEAD, head],
                                   cwd=ROOT, check=False).returncode
+                or head == parent_head
+                or subprocess.run(["git", "--no-optional-locks", "merge-base", "--is-ancestor", parent_head, head],
+                                  cwd=ROOT, check=False).returncode
+                or git("diff", "--name-only", parent_head, head, "--", *sorted(set(files) - FOLD_SOURCE_DELTA))
                 or set(git("ls-files", "--", *files).splitlines()) != set(files)
-                or git("diff", "--name-only", HEAD, head, "--", *(p for p in files if "v2_ahr" not in p and "merc_ahr_protocol_a" not in p))
                 or git("diff", "--name-only", "HEAD", "--", *files)):
             raise ValueError("execution requires approved full HEAD, committed AHR files and frozen V1 sources")
         subprocess.run([sys.executable, "-B", str(GUARD), "multidag",], check=True, cwd=ROOT, stdout=sys.stderr)
     return {"task": TASK, "plan_sha": json_identity(batch), "scope": batch["scope"], "head": head,
+            **({"deployment_gate": FOLDED_SCHEMA} if not args.synthetic else {}),
             "config": batch["arms"][args.arm]["config"], "sources": files, "frozen": frozen,
             "run": run.name, "synthetic_only": args.synthetic,
             "environment": {"python": ".".join(map(str, sys.version_info[:3])), "torch": str(torch.__version__),
@@ -384,8 +406,15 @@ def execute_arm(args, batch, directory, run, destination, authorization):
         def within_best_budget():
             if perf_counter() - started >= args.arm_gpu_seconds:
                 raise TimeoutError("approved Best online GPU time exhausted")
+        folded_artifact = evidence.with_name("best.folded.pt")
+        extra = {}
+        if args.arm == "AHR" and bind.get("deployment_gate") == FOLDED_SCHEMA:
+            if owned(folded_artifact):
+                raise FileExistsError("formal Best folded artifact already exists")
+            extra["folded_artifact"] = folded_artifact
         try:
-            review = best_online.certify_best(args, bind, desc, result, run, tape, environment, within_best_budget)
+            review = best_online.certify_best(args, bind, desc, result, run, tape, environment, within_best_budget,
+                                             **extra)
         except BaseException as exc:
             commit(previous, formal_best_online="REMOTE_REQUIRED" if isinstance(exc, FileNotFoundError) else "BEST_ONLINE_HOLD",
                    best_online_gpu_seconds=previous.get("best_online_gpu_seconds", 0) + perf_counter() - started)

@@ -29,15 +29,19 @@ def _metric(row):
     return row["outside"], maximum
 
 
-def _score(item, arm):
+def _score(item, arm, *, folded_ahr=False):
     if set(item["regular"]) != REGULAR or set(item["prefixes"]) != PREFIXES or set(item["stress"]) != set("0123"):
         raise ValueError("incomplete V100 native coverage")
     required = {"U", "logits", "probabilities", *(f"{key}{i}" for key in ("c", "H", "M") for i in range(1, 5)),
                 *(f"normalized_{i}" for i in range(4))}
     if arm != "OFF":
         required.update(("C", "anchor_logits", "difference", "increment"))
+    if folded_ahr:
+        required.update(("a_U", "a_C"))
     native = ("scan", "step")
     worst = {key: 0. for key in ("logits", "probabilities", "normalized")}
+    if folded_ahr:
+        worst.update(a_U=0., a_C=0.)
     raw, flips, blocked = 0, 0, False
     batches = [(REGULAR_TARGETS[key], value) for key, value in item["regular"].items()]
     batches.extend((int(key.rsplit("/", 1)[-1]), value) for key, value in item["prefixes"].items())
@@ -45,11 +49,17 @@ def _score(item, arm):
               "increment": 6, "difference": 300, **{f"c{i}": 1 for i in range(1, 5)},
               **{f"{key}{i}": 768 for key in ("H", "M") for i in range(1, 5)},
               **{f"normalized_{i}": 768 for i in range(4)}}
+    widths.update(a_U=300, a_C=300)
     for count, paths in batches:
-        if set(paths) != {*native, "fixed_x"}:
+        if set(paths) != (set(native) if folded_ahr else {*native, "fixed_x"}):
             raise ValueError("V100 Dense/Scan/Step or diagnostic coverage missing")
         for path, row in paths.items():
             errors = row["errors"]
+            if folded_ahr:
+                diagnostics = row["diagnostic_errors"]
+                if set(diagnostics) != {"U", "C"} or diagnostics.keys() & errors.keys():
+                    raise ValueError("folded reconstruction evidence differs")
+                errors = {**errors, **diagnostics}
             if any(errors[f"raw_{i}"]["values"] != count * 768 for i in range(4)):
                 raise ValueError("V100 raw cumulative sample count differs")
             if row["raw_outside"] != sum(_metric(errors[f"raw_{i}"])[0] for i in range(4)):
@@ -71,13 +81,18 @@ def _score(item, arm):
     for level in item["stress"].values():
         raw += _metric(level["raw"])[0]
         count, ratio = _metric(level["normalized"])
-        if level["normalized"]["values"] != 2048 * 2 * 384:
+        if (level["normalized"]["values"] != 2048 * 2 * 384
+                or folded_ahr and level["raw"]["values"] != 2048 * 2 * 384):
             raise ValueError("incomplete 2048-turn V100 state stress")
         blocked |= bool(count)
         worst["normalized"] = max(worst["normalized"], ratio)
     domain = item["domain"]
     domain_pass = (domain.get("interleaved_dialogues") == 2 and domain.get("state_immutable") is True
                    and domain.get("reset") is True and bool(domain.get("rejections")))
+    if folded_ahr:
+        domain_pass = (domain_pass and domain.get("zero_history_later_turn") is True
+                       and domain.get("session_binding") is True
+                       and {"wrong_stream", "wrong_deployment", "repeated_sequence"} <= set(domain["rejections"]))
     return {"passed": not blocked and domain_pass, "max_ratios": worst, "argmax_flips": flips, "raw_outside": raw}
 
 
@@ -85,7 +100,16 @@ def summarize(path, expected_sha, date, batch):
     raw = path.read_bytes()
     exact(digest(raw), expected_sha)
     report = decode(raw)
-    if (report["schema"] != "ahr_v100_synthetic_v2" or report["scope"] != "V100_SYNTHETIC_ONLY"
+    return _summarize(report, expected_sha, date, batch, folded_report=False)
+
+
+def _summarize(report, expected_sha, date, batch, *, folded_report):
+    if folded_report:
+        from .folded_target import REPORT_SCHEMA, RESOURCE_MODE
+        schema, scope = REPORT_SCHEMA, "V100_FOLDED_SYNTHETIC_ONLY"
+    else:
+        schema, scope, RESOURCE_MODE = "ahr_v100_synthetic_v2", "V100_SYNTHETIC_ONLY", "unfolded_native"
+    if (report["schema"] != schema or report["scope"] != scope
             or report["date"] != date or report["batch"] != batch
             or (report["atol"], report["rtol"]) != (ATOL, RTOL) or report["numeric_settings"] != ONLINE_SETTINGS
             or report["cpu_status"] != "NUMERICAL_HOLD" or report["real_inputs"] != 0 or report["real_updates"] != 0
@@ -98,7 +122,8 @@ def summarize(path, expected_sha, date, batch):
     # Full details remain with the target report. Recompute the strict decision for the brief receipt.
     arms, raw_outside = {}, 0
     for arm in ARMS:
-        weights = {name: _score(model["arms"][arm], arm) for name, model in report["models"].items()}
+        weights = {name: _score(model["arms"][arm], arm, folded_ahr=folded_report and arm == "AHR")
+                   for name, model in report["models"].items()}
         blocked = any(row[1] == arm for row in report["blockers"])
         arm_raw = sum(x["raw_outside"] for x in weights.values())
         raw_outside += arm_raw
@@ -113,7 +138,7 @@ def summarize(path, expected_sha, date, batch):
              for r in resources["reports"]]
     ratios, latency_pass = latency_ratios(pairs)
     if (resources["shape"] != [1, 128] or resources["warmup"] != 20 or resources["repeats"] != 100
-            or resources["mode"] != "unfolded_native" or resources["ratios"] != ratios
+            or resources["mode"] != RESOURCE_MODE or resources["ratios"] != ratios
             or resources["matched_latency_pass"] is not latency_pass
             or set(resources["B16_L128_training_memory"]) != set(ARMS)):
         raise ValueError("V100 resource measurement identity differs")
@@ -131,9 +156,10 @@ def summarize(path, expected_sha, date, batch):
     if (resources["headroom_pass"] is not headroom or resources["passed"] is not passed
             or report["resource_status"] != ("PASS" if passed else "HOLD")):
         raise ValueError("V100 resource verdict does not reproduce")
-    status = "V100_SYNTHETIC_HOLD"
+    stem = "V100_FOLDED_SYNTHETIC" if folded_report else "V100_SYNTHETIC"
+    status = stem + "_HOLD"
     if numeric and passed:
-        status = "V100_SYNTHETIC_RAW_REVIEW" if raw_outside else "V100_SYNTHETIC_PASS"
+        status = stem + ("_RAW_REVIEW" if raw_outside else "_PASS")
     return {"status": status, "sha256": expected_sha, "head": report["head"], "batch": batch, "date": date,
             "plan_sha": report["plan_sha"], "sources_sha256": json_identity(report["source_sha256"]),
             "environment": report["environment"], "arms": arms, "step_p95_ratios": ratios,
@@ -141,15 +167,73 @@ def summarize(path, expected_sha, date, batch):
             "cpu_status": report["cpu_status"], "formal_best_online": "REMOTE_REQUIRED"}
 
 
+def summarize_folded(path, expected_sha, date, batch):
+    from models.experimental.v2_ahr import folded
+    from scripts.workflows.benchmarks.run_merc_v2_ahr import checked
+    from .folded_target import (PARENT, REPORT_SCHEMA, TARGET_ROOT as FOLDED_ROOT, WEIGHTS,
+                                attempt_identity, parent_evidence, timing_identity)
+    from .spec import ROOT
+
+    checked(path.relative_to(ROOT))
+    raw = path.read_bytes()
+    exact(digest(raw), expected_sha)
+    report = decode(raw)
+    if report.get("schema") != REPORT_SCHEMA:
+        raise ValueError("a folded V100 receipt is required")
+    attempt = FOLDED_ROOT / "attempt.json"
+    checked(attempt.relative_to(ROOT))
+    if decode(attempt.read_bytes()) != attempt_identity(date, batch, report["head"], report["plan_sha"]):
+        raise ValueError("folded V100 attempt identity differs")
+    parent = parent_evidence()
+    layout = {"parameters": folded.PARAMETERS, "matrix_mac": folded.MATRIX_MAC,
+              "main_state_bytes": folded.STATE_BYTES}
+    if (report["parent"] != PARENT or report["head"] == PARENT["head"] or batch == PARENT["batch"]
+            or report["folded_layout"] != layout or report["checkpoint_provenance"] != parent["checkpoint_provenance"]
+            or set(report["models"]) != set(WEIGHTS)):
+        raise ValueError("folded V100 parent, candidate or source checkpoint differs")
+    for label, scope in WEIGHTS.items():
+        row = report["models"][label]
+        seal = row["artifact"]
+        metadata = seal["identity"]
+        folded.validate_identity(metadata)
+        if (set(seal) != {"sha256", "identity"} or row["identity"] != parent["models"][label]["identity"]
+                or metadata["seed"] != 100 or metadata["source_scope"] != scope
+                or (label == "synthetic_checkpoint"
+                    and metadata["checkpoint_sha256"] != parent["checkpoint_provenance"]["serialized_sha256"])):
+            raise ValueError("folded artifact source snapshot differs")
+        artifact = path.with_name(f"{label}.folded.pt")
+        checked(artifact.relative_to(ROOT))
+        folded.load(artifact.read_bytes(), expected_sha256=seal["sha256"], expected_identity=metadata)
+    if report["resources"]["timed_weights"] != timing_identity(report["models"]["synthetic_checkpoint"]):
+        raise ValueError("folded V100 timing weights differ")
+    for group in report["resources"]["reports"]:
+        for item in group["arms"].values():
+            if item["state"]["sums"] != folded.STATE_BYTES or item["state"]["support"] != 0:
+                raise ValueError("folded target timing state differs")
+    receipt = _summarize(report, expected_sha, date, batch, folded_report=True)
+    return {**receipt, "schema": folded.SCHEMA, "parent_sha256": PARENT["sha256"],
+            "artifacts": {label: row["artifact"] for label, row in report["models"].items()}}
+
+
 def certify(args, binding, environment, accept_raw_warning):
-    receipt = summarize(location(args.experiment_date, args.batch_id), args.target_receipt_sha or "",
-                        args.experiment_date, args.batch_id)
+    date, batch = args.experiment_date, args.batch_id
+    folded_gate = binding.get("deployment_gate")
+    if folded_gate is not None:
+        from models.experimental.v2_ahr.folded import SCHEMA
+        from .folded_target import location as folded_location
+        if folded_gate != SCHEMA:
+            raise ValueError("unknown approved deployment schema")
+        receipt = summarize_folded(folded_location(date, batch), args.target_receipt_sha or "", date, batch)
+        stem = "V100_FOLDED_SYNTHETIC"
+    else:
+        receipt = summarize(location(date, batch), args.target_receipt_sha or "", date, batch)
+        stem = "V100_SYNTHETIC"
     if (receipt["head"] != binding["head"] or receipt["plan_sha"] != binding["plan_sha"]
             or receipt["sources_sha256"] != json_identity(binding["sources"])
             or json_identity(receipt["environment"]) != json_identity(environment)):
         raise ValueError("V100 receipt HEAD, sources, plan or live environment differs")
-    if receipt["status"] not in ("V100_SYNTHETIC_PASS", "V100_SYNTHETIC_RAW_REVIEW"):
+    if receipt["status"] not in (stem + "_PASS", stem + "_RAW_REVIEW"):
         raise ValueError("target V100 numerical or resource gate did not pass")
-    if receipt["status"] == "V100_SYNTHETIC_RAW_REVIEW" and accept_raw_warning is not True:
+    if receipt["status"] == stem + "_RAW_REVIEW" and accept_raw_warning is not True:
         raise ValueError("target raw cumulative WARN requires explicit reviewer acknowledgement")
     return receipt

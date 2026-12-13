@@ -189,9 +189,9 @@ def observe_native(dense, online, inputs):
     return paths
 
 
-def score_paths(paths):
+def score_paths(paths, *, routes=("scan", "step", "fixed_x"), extra_required=()):
     ref, result = paths["dense"], {}
-    for route in ("scan", "step", "fixed_x"):
+    for route in routes:
         value = paths[route]
         errors = {key: stats(actual, ref[key]) for key, actual in value.items()
                   if key not in ("raw", "normalized")}
@@ -199,7 +199,7 @@ def score_paths(paths):
             for i in range(4):
                 errors[f"{key}_{i}"] = stats(value[key][:, i], ref[key][:, i])
         flips = int((value["logits"].argmax(-1) != ref["logits"].argmax(-1)).sum())
-        required = {"U", "C", "anchor_logits", "difference", "increment", "logits", "probabilities",
+        required = {"U", "C", "anchor_logits", "difference", "increment", "logits", "probabilities", *extra_required,
                     *(f"{key}{i}" for key in ("c", "H", "M") for i in range(1, 5)),
                     *(f"normalized_{i}" for i in range(4))}
         failures = [key for key, row in errors.items() if row["outside"] and key in required]
@@ -370,7 +370,7 @@ def training_memory(device, *, lengths=RESOURCE_LENGTHS):
     return results
 
 
-def resource_probe(interfaces, device):
+def resource_probe(interfaces, device, *, mode="unfolded_native"):
     reports, series = [], []
     for order in ("AB", "BA", "AB"):
         rows = {arm: latency(interfaces[arm][1], device)
@@ -380,10 +380,55 @@ def resource_probe(interfaces, device):
     ratios, passed = latency_ratios(series)
     memory = training_memory(device)
     memory_pass = all(r["headroom_lower_bound_bytes"] >= 1 << 30 for r in memory.values())
-    return {"mode": "unfolded_native", "shape": [1, 128], "warmup": 20, "repeats": 100,
+    return {"mode": mode, "shape": [1, 128], "warmup": 20, "repeats": 100,
             "scope": "synthetic_device_resident_step", "reports": reports, "ratios": ratios,
             "matched_latency_pass": passed, "B16_L128_training_memory": memory, "headroom_pass": memory_pass,
             "passed": passed and memory_pass, "analytic": resources()}
+
+
+def evaluate_arm(label, arm, dense, online, inputs, *, observe=observe_native, score=score_paths,
+                 domain=causal_and_domain):
+    blocked, raw = [], 0
+    item = {"regular": {}, "prefixes": {}, "domain": {},
+            "train_parameters": sum(p.numel() for p in dense.model.parameters()) +
+            (dense.candidate.anchor.weight.numel() if arm != "OFF" else 0)}
+
+    def save(section, key, paths):
+        nonlocal raw
+        scores = score(paths)
+        item[section][key] = scores
+        for route, record in scores.items():
+            raw += record["raw_outside"]
+            if record["blockers"] and route != "fixed_x":
+                blocked.append([label, arm, section, key, route, record["blockers"]])
+
+    for key, batch in inputs.items():
+        native = observe(dense, online, batch)
+        save("regular", key, native)
+        if key.startswith("dev"):
+            starts = [0]
+            for n in batch["lengths"].tolist():
+                starts.append(starts[-1] + n)
+            for b, n, prefix in prefixes(batch):
+                got = observe(dense, online, prefix)
+                case = f"{key}/{b}/{n}"
+                for field in ("x", "normalized", "logits", "probabilities"):
+                    if not torch.equal(native["step"][field][starts[b]:starts[b]+n], got["step"][field]):
+                        blocked.append([label, arm, "prefix_alignment", case, field])
+                save("prefixes", case, got)
+    try:
+        item["domain"] = domain(online, inputs["medium"])
+    except (ValueError, AssertionError) as exc:
+        item["domain"] = {"status": "HOLD", "reason": str(exc)}
+        blocked.append([label, arm, "causal_and_domain", str(exc)])
+    item["stress"] = stress(online)
+    for level, result in item["stress"].items():
+        raw += result["raw"]["outside"]
+        if result["normalized"]["outside"]:
+            blocked.append([label, arm, "stress", level])
+    if set(item["regular"]) != set(inputs) or len(item["prefixes"]) != 50:
+        raise ValueError("incomplete target synthetic population")
+    return item, blocked, raw
 
 
 def evaluate(device, environment, binding, args):
@@ -400,43 +445,9 @@ def evaluate(device, environment, binding, args):
         interfaces, identity = models_for(device, state)
         row = report["models"][label] = {"identity": identity, "arms": {}}
         for arm, (dense, online) in interfaces.items():
-            item = row["arms"][arm] = {"regular": {}, "prefixes": {}, "domain": {},
-                                       "train_parameters": sum(p.numel() for p in dense.model.parameters()) +
-                                       (dense.candidate.anchor.weight.numel() if arm != "OFF" else 0)}
-            def save(section, key, paths):
-                nonlocal raw
-                score = score_paths(paths)
-                item[section][key] = score
-                for route, rec in score.items():
-                    raw += rec["raw_outside"]
-                    if rec["blockers"] and route != "fixed_x":
-                        blocked.append([label, arm, section, key, route, rec["blockers"]])
-            for key, batch in inputs.items():
-                native = observe_native(dense, online, batch)
-                save("regular", key, native)
-                if key.startswith("dev"):
-                    starts = [0]
-                    for n in batch["lengths"].tolist():
-                        starts.append(starts[-1] + n)
-                    for b, n, prefix in prefixes(batch):
-                        got = observe_native(dense, online, prefix)
-                        case = f"{key}/{b}/{n}"
-                        for field in ("x", "normalized", "logits", "probabilities"):
-                            if not torch.equal(native["step"][field][starts[b]:starts[b]+n], got["step"][field]):
-                                blocked.append([label, arm, "prefix_alignment", case, field])
-                        save("prefixes", case, got)
-            try:
-                item["domain"] = causal_and_domain(online, inputs["medium"])
-            except (ValueError, AssertionError) as exc:
-                item["domain"] = {"status": "HOLD", "reason": str(exc)}
-                blocked.append([label, arm, "causal_and_domain", str(exc)])
-            item["stress"] = stress(online)
-            for level, result in item["stress"].items():
-                raw += result["raw"]["outside"]
-                if result["normalized"]["outside"]:
-                    blocked.append([label, arm, "stress", level])
-            if set(item["regular"]) != set(inputs) or len(item["prefixes"]) != 50:
-                raise ValueError("incomplete target synthetic population")
+            row["arms"][arm], failures, outside = evaluate_arm(label, arm, dense, online, inputs)
+            blocked.extend(failures)
+            raw += outside
         if label == "synthetic_checkpoint":
             report["resources"] = resource_probe(interfaces, device)
     report.update(numerical="NUMERICAL_HOLD" if blocked else "NUMERICAL_READY", blockers=blocked,
@@ -471,6 +482,8 @@ def main(argv=None):
             args.synthetic, args.arm = False, "AHR"
             batch = workflow.plan(args)
             bind = workflow.binding(args, batch, workflow.paths_for(args, args.arm).run_root)
+            if bind.get("deployment_gate"):
+                raise ValueError("unfolded target is historical; use the approved folded target entry point")
             TARGET_ROOT.mkdir(parents=True, exist_ok=True)
             with batch_lock(TARGET_ROOT / ".gpu.lock"):
                 directory.mkdir(parents=True, exist_ok=False)

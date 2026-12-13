@@ -1,0 +1,806 @@
+"""One serial BAL Protocol A transaction. Real stages require separate reviewed approvals."""
+
+import argparse
+from contextlib import contextmanager
+from copy import copy
+import json
+import os
+from pathlib import Path
+import re
+from shutil import disk_usage
+import subprocess
+import sys
+from time import time, time_ns
+import traceback
+from types import SimpleNamespace
+
+import torch
+
+from scripts.analysis.models.multidag_cl import v2_bal_protocol_a as analysis
+from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import HOLD, validate_hold
+from scripts.runtime.multidag_cl_deep_integrated_003.runtime import read_completed
+from scripts.runtime.multidag_cl_e1.runtime import _epoch_identity, train_arm
+from scripts.runtime.multidag_cl_group_isolated.provenance import source_hashes
+from scripts.runtime.multidag_cl_ta_v0.formal import json_identity, sha256_file
+from scripts.runtime.multidag_cl_v2_ahr.reference import MANIFEST, decode, digest, exact, freeze
+from scripts.runtime.multidag_cl_v2_ahr.v100 import configure_online, target_environment
+from scripts.runtime.multidag_cl_v2_bal import runtime as bal
+from scripts.runtime.multidag_cl_v2_bal.credit import MODES, CreditHold
+from scripts.runtime.multidag_cl_v2_r01_r.spec import HISTORY_ORIGINAL, HISTORY_PAIRED, PROJECTION
+from utils.output_paths import resolve_output_paths
+
+ENTRY = "scripts.workflows.benchmarks.run_merc_bal_protocol_a"
+GUARD = "scripts/dev/check_workstream.py"
+GROUP = "merc_v2_bal"
+WHITELIST = (bal.CONFIG, "scripts/runtime/multidag_cl_v2_bal/credit.py",
+             "scripts/runtime/multidag_cl_v2_bal/runtime.py", ENTRY.replace(".", "/") + ".py",
+             "scripts/analysis/models/multidag_cl/v2_bal_protocol_a.py",
+             "tests/models/multidag_cl/v2_bal/test_protocol_a.py")
+ACTIONS = ("plan", "preflight", "run", "status", "resume-training", "analyze", "resume-analysis",
+           "verify", "collect", "best-online")
+HISTORICAL = SimpleNamespace(original_archive=HISTORY_ORIGINAL, paired_archive=HISTORY_PAIRED, projection_dir=PROJECTION)
+
+
+def arguments(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=ACTIONS)
+    scope = parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--synthetic", action="store_true")
+    scope.add_argument("--formal", action="store_true")
+    parser.add_argument("--round", choices=("screen", "extension"), default="screen")
+    parser.add_argument("--batch-id", required=True)
+    parser.add_argument("--experiment-date", required=True)
+    parser.add_argument("--approved-head")
+    parser.add_argument("--approval-file", type=Path)
+    parser.add_argument("--approval-sha")
+    parser.add_argument("--receipt", help="independently retained SHA256 of preflight descriptor")
+    parser.add_argument("--journal-sha", help="independently retained SHA256 of the interrupted journal")
+    parser.add_argument("--analysis-sha", help="required for real Best qualification")
+    parser.add_argument("--archive-sha", help="required for verify")
+    parser.add_argument("--prior-screen", type=Path, help="approved prior screen archive (extension only)")
+    parser.add_argument("--prior-sha", help="approved prior archive SHA256 (extension only)")
+    parser.add_argument("--prior-descriptor-sha", help="approved prior descriptor SHA256 (extension only)")
+    parser.add_argument("--stop-after", type=int, choices=(1, 2), help="interrupt the first synthetic arm at an epoch boundary")
+    args = parser.parse_args(argv)
+    if args.stop_after is not None and (not args.synthetic or args.action != "run"):
+        parser.error("--stop-after is only for a synthetic run")
+    if args.synthetic and (args.round != "screen" or any((args.approved_head, args.approval_file, args.approval_sha,
+                                                           args.prior_screen, args.prior_sha, args.prior_descriptor_sha))):
+        parser.error("synthetic scope cannot use formal identity or extension arguments")
+    if args.round == "screen" and any((args.prior_screen, args.prior_sha, args.prior_descriptor_sha)):
+        parser.error("prior screen evidence is only used for the extension")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", args.batch_id):
+        parser.error("batch identity must be a lowercase path component of at most 48 characters")
+    return args
+
+
+def read(path):
+    return decode(path.read_bytes())
+
+
+def atomic(path, document):
+    part = path.with_name(f".{path.name}.{time_ns()}.part")
+    with part.open("xb") as stream:
+        stream.write(analysis.encode(document))
+        stream.flush()
+        os.fsync(stream.fileno())
+    part.replace(path)
+    if os.name == "posix":
+        fd = os.open(str(path.parent), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def independent(path, sha):
+    raw = path.read_bytes()
+    exact(digest(raw), sha or "")
+    return decode(raw)
+
+
+def git(*args):
+    return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=bal.ROOT, text=True).strip()
+
+
+def checked(path):
+    if path.is_absolute() or ".." in path.parts or path.resolve() != bal.ROOT / path:
+        raise ValueError("output paths must remain inside the canonical workspace without links")
+    for item in (path, *path.parents):
+        if item.is_symlink() or (item.is_file() and item.stat().st_nlink != 1):
+            raise ValueError("linked BAL evidence is forbidden")
+    return path
+
+
+def paths(args, run_id=None):
+    return resolve_output_paths(output_base="tmp/MERC-BAL-SOL-001" if args.synthetic else "outputs",
+                                experiment_date=args.experiment_date, experiment_group=GROUP,
+                                batch_id=args.batch_id, run_id=run_id)
+
+
+def plan(args):
+    config = bal.config()
+    budget = config[args.round]
+    jobs = [{"id": f"{args.batch_id}_{mode.lower()}_s{seed}", "seed": seed, "mode": mode,
+             "role": {"OFF": "SYNTHETIC_NATIVE_CONTROL", "BAL": "PRIMARY_CANDIDATE",
+                      "REV": "ORDER_CONTROL", "SCALE": "NORM_CONTROL"}[mode],
+             "epochs": bal.TINY_EPOCHS if args.synthetic else bal.EPOCHS,
+             "updates": 6 if args.synthetic else bal.UPDATES,
+             "targets": None if args.synthetic else bal.TARGETS}
+            for seed in budget["seeds"] for mode in (MODES if args.synthetic else bal.ARMS)]
+    return {"task": bal.TASK, "schema": bal.SCHEMA, "batch": args.batch_id, "date": paths(args).experiment_date,
+            "scope": "SYNTHETIC_ONLY" if args.synthetic else "FORMAL_TRAIN_DEV",
+            "round": args.round, "config": config, "jobs": jobs, "gpu_concurrency": 1,
+            "budget": {"updates": 0, "targets": 0, "gpu_hours": 0, "disk_gib": 0} if args.synthetic else budget,
+            "prior_screen_sha": args.prior_sha, "prior_descriptor_sha": args.prior_descriptor_sha,
+            "fallback": "CLOSE_EXPLORATION_RETAIN_V1", **HOLD}
+
+
+def approval(args, batch):
+    limits = dict(updates=0, gpu_seconds=0, best_pairs=0)
+    if args.action in ("preflight", "run", "resume-training", "best-online"):
+        limits["gpu_seconds"] = 3600 * batch["budget"]["gpu_hours"]
+    if args.action in ("run", "resume-training"):
+        limits["updates"] = batch["budget"]["updates"]
+    if args.action == "best-online" and batch["scope"] == "FORMAL_TRAIN_DEV":
+        limits["best_pairs"] = len(batch["budget"]["seeds"])
+    return {"task": bal.TASK, "schema": bal.SCHEMA + "_approval", "action": args.action,
+            "head": args.approved_head, "plan_sha": json_identity(batch), "receipt": args.receipt,
+            "journal_sha": args.journal_sha, "analysis_sha": args.analysis_sha, "limits": limits, **HOLD}
+
+
+def commands(args):
+    suffix = f"--formal --round {args.round} --experiment-date {args.experiment_date} --batch-id {args.batch_id}"
+    if args.round == "extension":
+        suffix += ' --prior-screen "$SCREEN_ARCHIVE" --prior-sha "$SCREEN_SHA" --prior-descriptor-sha "$SCREEN_DESCRIPTOR"'
+    env = "env -u OMP_NUM_THREADS -u MKL_NUM_THREADS -u OPENBLAS_NUM_THREADS -u NUMEXPR_NUM_THREADS CUDA_VISIBLE_DEVICES=0 CUBLAS_WORKSPACE_CONFIG=:4096:8"
+    entry = f"{env} python -B -m {ENTRY}"
+    cmds = {"plan": f"{entry} plan {suffix} --approved-head \"$BAL_HEAD\""}
+    for action in ACTIONS[1:]:
+        bound = "" if action in ("preflight", "status") else ' --receipt "$BAL_RECEIPT"'
+        if action in ("preflight", "run", "resume-training", "best-online"):
+            var = action.upper().replace("-", "_")
+            bound += f' --approved-head "$BAL_HEAD" --approval-file "${var}_APPROVAL" --approval-sha "${var}_SHA"'
+        if action == "best-online":
+            bound += ' --analysis-sha "$BAL_ANALYSIS"'
+        if action == "resume-training":
+            bound += ' --journal-sha "$BAL_JOURNAL"'
+        if action == "verify":
+            bound += ' --archive-sha "$BAL_ARCHIVE"'
+        cmds[action] = f"{entry} {action} {suffix}{bound}"
+    return cmds
+
+
+def sources(args, batch):
+    head = git("rev-parse", "HEAD")
+    if args.synthetic:
+        if head != bal.HEAD:
+            raise ValueError("synthetic acceptance requires the approved base HEAD")
+    else:
+        delta = [line.split("\t", 1) for line in git("diff", "--no-renames", "--name-status", bal.HEAD, head).splitlines()]
+        if (head != args.approved_head or {tuple(row) for row in delta} != {("A", p) for p in WHITELIST}
+                or subprocess.run(["git", "merge-base", "--is-ancestor", bal.HEAD, head], cwd=bal.ROOT).returncode != 0):
+            raise ValueError("formal HEAD must be the approved commit containing exactly the six BAL additions")
+    config = batch["config"]
+    frozen = freeze(synthetic=args.synthetic)
+    files = (set(WHITELIST) | set(read(bal.ROOT / MANIFEST)["files"]) | set(frozen["new_sources"])
+             | {MANIFEST, GUARD, config["source_config"], config["paired_config"]})
+    inventory = source_hashes(bal.ROOT, {bal.ROOT / p for p in files})
+    inherited = sorted(set(inventory) - set(WHITELIST))
+    expected = git("ls-tree", "-r", "--name-only", head, "--", *inherited).splitlines()
+    if set(expected) != set(inherited) or git("diff", "--name-only", "HEAD", "--", *inherited):
+        raise ValueError("loaded source closure contains an untracked or modified inherited file")
+    if not args.synthetic and git("diff", "--name-only", "HEAD", "--", *WHITELIST):
+        raise ValueError("approved BAL sources are modified")
+    return {"head": head, "files_sha256": inventory, "frozen": frozen}
+
+
+@contextmanager
+def lock(directory):
+    # An OS-held lock releases on process death; the durable journal retains ambiguity.
+    path = checked(directory / "transaction.lock")
+    with path.open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+            if stream.tell() == 0:
+                stream.write(b"0")
+                stream.flush()
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def preflight(args, batch, directory, state):
+    src = sources(args, batch)
+    environment, qualification, cert, prior = {"device": "cpu", "torch": str(torch.__version__)}, {}, {}, None
+    history = datasets = None
+    if args.formal:
+        if args.round == "extension":
+            prior = analysis.verify_bundle(args.prior_screen.read_bytes(), args.prior_sha, args.prior_descriptor_sha)
+            if prior["round"] != "screen" or prior["scope"] != "FORMAL_TRAIN_DEV" or prior["head"] != src["head"]:
+                raise ValueError("extension requires the approved formal screen of the same source")
+            if prior["decision"]["scientific"] != "AWAITING_EXTENSION_REVIEW":
+                raise ValueError("prior screen is ineligible for extension")
+        device, environment = target_environment()
+        datasets, history, cert = bal.certified_history(HISTORICAL, verify_weights=True)
+        shape = max(128, cert["structure"]["max_train_length"], cert["structure"]["max_dev_length"])
+        # Keep target online numeric flags isolated from the historical training gate.
+        qualification = target_suite(device, directory, state, shape)
+        if qualification["status"] != "PASS":
+            raise ValueError("synthetic native device qualification is HOLD")
+        if args.round == "extension":
+            exact(prior["history_sources_sha"], json_identity(cert["archives"]))
+    entries = []
+    for job in batch["jobs"]:
+        run = checked(paths(args, job["id"]).run_root)
+        if run.exists():
+            raise FileExistsError(run)
+        identity = json_identity({"plan": batch, "source": src, "job": job})
+        rt = bal.make_runtime(job["mode"], job["seed"], src["head"], identity, datasets=datasets, history=history)
+        tape = bal.audit_tape(rt, job["epochs"], None if history is None else history[1][str(job["seed"])])
+        if rt.steps_per_epoch * job["epochs"] != job["updates"]:
+            raise ValueError("job schedule differs")
+        entries.append({"job": job, "path": run.as_posix(), "binding": identity, "tape": tape,
+                        "initial_shape": bal.first_shape(rt, tape) if args.synthetic or job["seed"] == 100 else rt.rng_chain[0],
+                        "recipe": _epoch_identity(rt, job["epochs"])})
+    baseline = {} if history is None else {str(seed): {"Best": run["predictions"], "E30": run["e30_predictions"],
+                                                       "best": run["best"], "curve": run["curve"]}
+                                            for seed, run in history[2].items() if seed in batch["budget"]["seeds"]}
+    descriptor = {"plan": batch, "source": src, "environment": environment, "qualification": qualification,
+                  "certificate": cert, "arms": entries, "baseline": baseline, "prior": prior,
+                  "approval_sha": args.approval_sha, **HOLD}
+    atomic(directory / "descriptor.json", descriptor)
+    state["qualify"] = "PASS"
+    return {"descriptor_sha": sha256_file(directory / "descriptor.json"), "arms": len(entries)}
+
+
+def target_suite(device, directory, state, max_length):
+    from scripts.runtime.multidag_cl_e1.runtime import train_arm
+    from scripts.runtime.multidag_cl_v2_ahr.v100 import jobs as probes
+    from scripts.runtime.multidag_cl_chain04.integration import PTrack
+    from scripts.runtime.multidag_cl_v2_ahr.v100 import stress
+    from scripts.runtime.multidag_cl_chain04.synthetic import causal_and_domain, fixture
+
+    flags = (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32,
+             torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark,
+             torch.are_deterministic_algorithms_enabled())
+    receipts, estimates = {}, []
+    try:
+        input_jobs = probes(device)
+        for mode in MODES:
+            root = directory / ("qualification_" + mode.lower())
+            rt = bal.make_runtime(mode, 100, bal.HEAD, "TARGET_SYNTHETIC_ONLY", device=device)
+            (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32,
+             torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark) = flags[:4]
+            torch.use_deterministic_algorithms(flags[4])
+            records = {"training_probe": bal.device_probe(rt, max_length)}
+            trained = False
+            for endpoint in ("initial", "Best"):
+                if endpoint == "initial" and mode != "OFF":
+                    continue  # Shared V1 initialization is already bound across every arm.
+                result = None
+                if endpoint == "Best":
+                    (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32,
+                     torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark) = flags[:4]
+                    torch.use_deterministic_algorithms(flags[4])
+                    result = train_arm(rt, root, epochs=bal.TINY_EPOCHS)
+                    trained = True
+                configure_online()
+                model = rt.model.eval()
+                pair = PTrack(model), PTrack(model.deployment())
+                reports = {}
+                for name, inputs in input_jobs.items():
+                    if time() - state["gpu_started"] >= state["gpu_limit"]:
+                        raise TimeoutError("batch GPU time exhausted in qualification")
+                    _, reports[name] = bal.online_batch(*pair, inputs)
+                pressure = stress(pair[1])
+                domain = causal_and_domain(pair[1], fixture(device)[0])
+                records[endpoint] = {"cases": reports, "pressure": pressure, "domain": domain,
+                                     "updates": 0 if result is None else result["optimizer_steps"],
+                                     "status": "PASS" if not any(r["blockers"] for r in reports.values())
+                                     and not any(v["normalized"]["outside"] for v in pressure.values()) else "HOLD"}
+            receipts[mode] = records
+            if trained:
+                used = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
+                records["training_probe"]["tiny_disk_bytes"] = used
+                estimates.append((records["training_probe"]["reserved"], used,
+                                  records["training_probe"]["probed_forward_backward_seconds"]))
+            atomic(directory / "target_qualification.json", receipts)
+    finally:
+        (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32,
+         torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark) = flags[:4]
+        torch.use_deterministic_algorithms(flags[4])
+    online_rows = [item[k] for item in receipts.values() for k in ("initial", "Best") if k in item]
+    raw = sum(case["raw_outside"] for row in online_rows for case in row["cases"].values())
+    raw += sum(v["raw"]["outside"] for row in online_rows for v in row["pressure"].values())
+    peak, disk, step = map(max, zip(*estimates))
+    expected = {"reserved": peak, "disk": disk + (64 << 20), "gpu_seconds_each": 630*step}
+    resource_ok = peak <= 12 << 30 and expected["gpu_seconds_each"] < 900
+    return {"status": "PASS" if resource_ok and all(row["status"] == "PASS" for row in online_rows) else "HOLD",
+            "raw_status": "WARN" if raw else "PASS", "raw_outside": raw, "resource_estimate": expected, "arms": receipts}
+
+
+class Journal:
+    def __init__(self, path, arm, runtime, *, resume_sha=None, budget=lambda: None):
+        self.path, self.runtime, self.budget = path, runtime, budget
+        self.last = Path(arm["path"]) / "checkpoints/last_model.pt"
+        self.limit = arm["job"]["updates"]
+        self.targets = arm["job"]["targets"] or runtime.pairing["population"]["train"]["utterances"] * arm["job"]["epochs"]
+        if resume_sha is None:
+            if path.exists() or self.last.exists():
+                raise FileExistsError(path)
+            self.value = {"binding": arm["binding"], "executed": 0, "targets": 0,
+                          "pending": None, "epochs": [], "attempts": 1}
+        else:
+            self.value = independent(path, resume_sha)
+            chain = self.value["epochs"]
+            for i, record in enumerate(chain):
+                if (record["epoch"] != i + 1 or record["updates"] != (i+1)*runtime.steps_per_epoch
+                        or record["targets"] != (i+1)*runtime.pairing["population"]["train"]["utterances"]
+                        or record["previous"] != (json_identity(chain[i-1]) if i else None)):
+                    raise ValueError("journal epoch chain is invalid")
+            committed = chain[-1] if chain else {"updates": 0, "targets": 0}
+            if (self.value["binding"] != arm["binding"] or self.value["pending"] is not None
+                    or committed["updates"] != self.value["executed"] or committed["targets"] != self.value["targets"]
+                    or bool(chain) != self.last.is_file()):
+                raise ValueError("uncommitted or ambiguous optimizer updates cannot be replayed")
+            if chain:
+                exact(sha256_file(self.last), committed["sha"])
+            self.value["attempts"] += 1
+        atomic(path, self.value)
+
+    def before(self, step, count):
+        self.budget()
+        if (self.value["pending"] is not None or step != self.value["executed"] + 1
+                or step > self.limit or count < 1 or self.value["targets"] + count > self.targets):
+            raise CreditHold("update or target budget consumed, ambiguous or out of sequence")
+        self.value["pending"] = {"step": step, "targets": count}
+        atomic(self.path, self.value)
+
+    def after(self, step, count):
+        if self.value["pending"] != {"step": step, "targets": count}:
+            raise CreditHold("optimizer completion does not match the durable intent")
+        self.value.update(executed=step, targets=self.value["targets"] + count, pending=None)
+        atomic(self.path, self.value)
+
+    def observe(self):
+        self.runtime.before_update, self.runtime.after_update = self.before, self.after
+        native_save = self.runtime.save_epoch
+
+        def save(*args, **kwargs):
+            self.budget()
+            result = native_save(*args, **kwargs)
+            chain = self.value["epochs"]
+            if self.runtime.epoch != len(chain) + 1 or self.runtime.optimizer_steps != self.value["executed"]:
+                raise CreditHold("native epoch barrier differs from the update journal")
+            chain.append({"epoch": self.runtime.epoch, "sha": sha256_file(self.last), "updates": self.value["executed"],
+                          "targets": self.value["targets"], "previous": json_identity(chain[-1]) if chain else None})
+            atomic(self.path, self.value)
+            return result
+        self.runtime.save_epoch = save
+
+
+def budget_check(state, arm_started=None, device=None, directory=None):
+    if device is None:
+        return
+    now = time()
+    if (state["gpu_seconds"] + max(0, now - state["gpu_started"]) >= state["gpu_limit"]
+            or arm_started is not None and now - arm_started >= 900):
+        raise TimeoutError("registered GPU time cap reached")
+    if torch.cuda.max_memory_reserved(device) > 12 << 30:
+        raise CreditHold("training exceeded 12 GiB reserved")
+    if directory is not None:
+        used = sum(p.stat().st_size for root in (directory, *map(Path, state["run_paths"]))
+                   if root.exists() for p in root.rglob("*") if p.is_file())
+        if used > state["disk_limit"]:
+            raise CreditHold("batch disk limit exceeded")
+
+
+def run_batch(args, descriptor, directory, state):
+    if state.get("p0_sealed"):
+        raise ValueError("batch is sealed after a shared P0 failure")
+    if state["qualify"] != "PASS" or state["analysis"] == "COMPLETE":
+        raise ValueError("training requires a passed preflight and an open analysis lifecycle")
+    history = datasets = device = None
+    if args.formal:
+        device, env = target_environment()
+        if json_identity(env) != json_identity(descriptor["environment"]):
+            raise ValueError("live target environment differs from preflight")
+        datasets, history, certificate = bal.certified_history(HISTORICAL, verify_weights=False)
+        if any(json_identity(v) != json_identity(descriptor["certificate"][k]) for k, v in certificate.items()):
+            raise ValueError("live historical assets differ from preflight")
+    attempts = args.action == "resume-training"
+    active = [key for key, value in state["arms"].items() if value["training"] in ("RUNNING", "INTERRUPTED", "FAILED")]
+    if (attempts and (len(active) != 1 or not args.journal_sha)
+            or not attempts and any(value["training"] != "PENDING" for value in state["arms"].values())):
+        raise ValueError("run needs a new batch; recovery needs one interrupted arm and its journal SHA")
+    for entry in descriptor["arms"]:
+        job = entry["job"]
+        record = state["arms"][job["id"]]
+        if record["training"] == "COMPLETE":
+            continue
+        run = checked(Path(entry["path"]))
+        journal_path = checked(directory / (job["id"] + ".journal.json"))
+        recovering = job["id"] in active
+        arm_started = time() - record.get("seconds", 0.)
+        check = lambda: budget_check(state, arm_started, device, directory)
+        check()
+        if args.formal:
+            free, _ = torch.cuda.mem_get_info(device)
+            expected = descriptor["qualification"]["resource_estimate"]
+            remaining = sum(v["training"] != "COMPLETE" for v in state["arms"].values())
+            spent = state["gpu_seconds"] + time() - state["gpu_started"]
+            if (free < 1.2*expected["reserved"] or disk_usage(directory).free < 1.2*remaining*expected["disk"]
+                    or spent + remaining*expected["gpu_seconds_each"] >= state["gpu_limit"]):
+                raise ValueError("live GPU, disk or estimated time capacity is insufficient")
+        runtime = bal.make_runtime(job["mode"], job["seed"], descriptor["source"]["head"], entry["binding"],
+                                   datasets=datasets, history=history)
+        bal.audit_tape(runtime, job["epochs"], entry["tape"])
+        if json_identity(_epoch_identity(runtime, job["epochs"])) != json_identity(entry["recipe"]):
+            raise ValueError("runtime differs from its frozen arm descriptor")
+        journal = Journal(journal_path, entry, runtime, resume_sha=args.journal_sha if recovering else None, budget=check)
+        record.update(training="RUNNING", started=time(), exit_code=None)
+        atomic(directory / "state.json", state)
+        journal.observe()
+        try:
+            existing = (run / "result.json").is_file()
+            if existing and not recovering:
+                raise FileExistsError(run)
+            result = read_completed(runtime, run, epochs=job["epochs"]) if existing else train_arm(
+                runtime, run, epochs=job["epochs"], resume=recovering and run.exists(), stop_after=args.stop_after)
+            if result is None:
+                record.update(training="INTERRUPTED", exit_code=0)
+                return {"interrupted": job["id"], "journal_sha": sha256_file(journal_path), "executed": journal.value["executed"]}
+            check()
+            result_sha = sha256_file(run / "result.json")
+            record.update(training="COMPLETE", exit_code=0, result_sha=result_sha)
+        except BaseException as exc:
+            record.update(training="FAILED", exit_code=1, exception=type(exc).__name__)
+            if isinstance(exc, CreditHold) or journal.value["pending"] is not None:
+                state["p0_sealed"] = True
+            raise
+        finally:
+            record.update(seconds=max(0, time() - arm_started), executed=journal.value["executed"],
+                          targets=journal.value["targets"], pending=journal.value["pending"],
+                          journal_sha=sha256_file(journal_path))
+            atomic(directory / "state.json", state)
+    return {"training": "COMPLETE", "updates": sum(r["executed"] for r in state["arms"].values())}
+
+
+def completed(entry, directory, record):
+    run = checked(Path(entry["path"]))
+    result = independent(checked(run / "result.json"), record["result_sha"])
+    validate_hold(result)
+    recipe = entry["recipe"]
+    if (read(checked(run / "run_identity.json")) != recipe or result["experiment"] != recipe["runtime"]["experiment"]
+            or result["initialization"] != recipe["initialization"] or result["optimizer_steps"] != entry["job"]["updates"]):
+        raise ValueError("completed native run differs from descriptor")
+    checkpoints = ("best_model.pt", "last_model.pt", "deploy_state_dict.pt")
+    if set(checkpoints) != set(result["checkpoints"]):
+        raise ValueError("checkpoint inventory differs")
+    for name in checkpoints:
+        path = checked(run / "checkpoints" / name)
+        exact(sha256_file(path), result["checkpoints"][name])
+        if result["checkpoint_paths"][name] != path.as_posix():
+            raise ValueError("checkpoint path differs")
+    journal = independent(directory / (entry["job"]["id"] + ".journal.json"), record["journal_sha"])
+    if (journal["pending"] is not None or journal["binding"] != entry["binding"]
+            or journal["executed"] != result["optimizer_steps"] or journal["targets"] != record["targets"]
+            or journal["epochs"][-1]["sha"] != result["checkpoints"]["last_model.pt"]):
+        raise ValueError("committed result differs from the journal")
+    analysis.validate_result(result, entry["tape"], mode=entry["job"]["mode"], seed=entry["job"]["seed"],
+                             epochs=entry["job"]["epochs"], synthetic=result["synthetic_only"])
+    return result
+
+
+def analyze_batch(descriptor, directory, state):
+    from collections import defaultdict
+
+    batch = descriptor["plan"]
+    synthetic = batch["scope"] == "SYNTHETIC_ONLY"
+    tables = {name: [] for name in analysis.COLUMNS}
+    by_seed = defaultdict(dict)
+    credit = defaultdict(list)
+    endpoints = defaultdict(dict)
+    tails = {}
+    missing = [j["id"] for j in batch["jobs"] if j["id"] not in {e["job"]["id"] for e in descriptor["arms"]}]
+    for entry in descriptor["arms"]:
+        job = entry["job"]
+        record = state["arms"][job["id"]]
+        if record["training"] != "COMPLETE":
+            missing.append(job["id"])
+            continue
+        seed, mode = str(job["seed"]), job["mode"]
+        result = completed(entry, directory, record)
+        by_seed[seed][mode] = {}
+        public = dict(seed=int(seed), mode=mode)
+        for endpoint in ("Best", "E30"):
+            value = result[endpoint]
+            rows = analysis.add_slots(value["predictions"])
+            by_seed[seed][mode][endpoint] = rows
+            metrics = analysis.summarize(rows, value["metrics"]["loss"])
+            tables["predictions"].extend({**public, "endpoint": endpoint, **row} for row in rows)
+            epoch = result["best_epoch"] if endpoint == "Best" else result["endpoint_epoch"]
+            tables["endpoints"].append({**public, "endpoint": endpoint, "epoch": epoch, **metrics})
+            if endpoint == "Best":
+                endpoints[seed][mode] = metrics
+        for row in result["history"]:
+            ep = row["epoch"]
+            for split in ("fit", "dev"):
+                metric = {key: row[split][key] for key in (*analysis.FIELDS, "valid_target_count")}
+                tables["trajectory"].append({**public, "epoch": ep, "population": split,
+                                              "best": ep == result["best_epoch"], **metric})
+            for step, batchrow in zip(row["steps"], entry["tape"]["train"][str(ep)]):
+                credits = step["credit"]
+                if mode == "OFF":
+                    if credits is not None:
+                        raise ValueError("OFF unexpectedly contains credit records")
+                    continue
+                if (len(credits) != len(batchrow["dialogue_ids"]) or sum(r["n"] for r in credits) != step["valid_targets"]):
+                    raise ValueError("missing or misaligned credit records")
+                for did, item in zip(batchrow["dialogue_ids"], credits):
+                    exact(item["map_sha256"], item["map_sha256"])
+                    credit[seed, mode].append((ep, item))
+                    tables["credit"].append({**public, "epoch": ep, "step": step["step"], "dialogue": did, **item})
+        tails[job["id"]] = {k: sum(row["dev"][k] for row in result["history"][-10:]) / min(10, job["epochs"])
+                             for k in analysis.FIELDS}
+    paired = {}
+    mechanisms = {}
+    registered = descriptor["baseline"]
+    for seed, observed in by_seed.items():
+        if seed in registered:
+            observed["V1"] = {e: registered[seed][e] for e in ("Best", "E30")}
+            for endpoint in ("Best", "E30"):
+                rows = analysis.add_slots(observed["V1"][endpoint])
+                tables["predictions"].extend({"seed": int(seed), "mode": "V1", "endpoint": endpoint, **r} for r in rows)
+            endpoints[seed]["V1"] = analysis.summarize(observed["V1"]["Best"])
+        if "BAL" in observed:
+            paired[seed] = {mode: {e: analysis.paired(rows[e], observed["BAL"][e]) for e in ("Best", "E30")}
+                            for mode, rows in observed.items() if mode != "BAL"}
+            rows = credit[seed, "BAL"]
+            mechanisms[seed] = {"early": analysis.mechanism([r for e, r in rows if e <= 10], early=True),
+                                "late": analysis.mechanism([r for e, r in rows if e > 10], early=False)}
+    outcome = {"scientific": "SYNTHETIC_ONLY" if synthetic else "INVALID" if state["p0_sealed"] else "BLOCKED",
+               "deployment": "NOT_RUN"}
+    if not synthetic and not missing and batch["round"] == "screen":
+        outcome.update(analysis.decision(endpoints["100"], mechanisms["100"]["early"]))
+    if not synthetic and not missing and batch["round"] == "extension":
+        prior = descriptor["prior"]
+        pairs = {mode: [(prior["best_rows"]["100"][mode], prior["best_rows"]["100"]["BAL"]),
+                        *((by_seed[str(seed)][mode]["Best"], by_seed[str(seed)]["BAL"]["Best"])
+                          for seed in batch["budget"]["seeds"])] for mode in ("V1", "REV", "SCALE")}
+        contrasts = {mode: analysis.cross_seed(rows, primary=mode == "V1") for mode, rows in pairs.items()}
+        mechanism_pass = sum(m["early"]["pass"] for m in mechanisms.values()) + int(prior["mechanism"]["100"]["early"]["pass"]) >= 4
+        outcome.update(contrasts=contrasts, mechanism_pass=mechanism_pass,
+                       scientific="BEST_ONLINE_ELIGIBLE" if mechanism_pass and all(v["pass"] for v in contrasts.values()) else "STOP_CLOSED")
+    best_rows = {seed: {mode: rows["Best"] for mode, rows in variants.items()} for seed, variants in by_seed.items()}
+    summary = {"task": bal.TASK, "schema": bal.SCHEMA, "head": descriptor["source"]["head"],
+               "round": batch["round"], "scope": batch["scope"], "descriptor_sha": state["descriptor_sha"],
+               "history_sources_sha": json_identity(descriptor["certificate"].get("archives", {})),
+               "decision": outcome, "mechanism": mechanisms, "paired": paired, "best_rows": best_rows,
+               "endpoints": endpoints, "last_ten_mean": tails, "incomplete_arms": missing,
+               "states": {"training": "INCOMPLETE" if missing else "COMPLETE", "analysis": "COMPLETE",
+                          "verification": "PENDING", "publication": "PENDING"},
+               "p2": ["Historical AHR archive status ANALYSIS_FAILED retained", "Historical raw WARN retained",
+                      "Windows inherited online floating-point HOLD retained"], **HOLD}
+    return summary, tables
+
+
+def online(args, descriptor, directory, state):
+    if args.synthetic:
+        from scripts.runtime.multidag_cl_chain04.integration import PTrack
+        from scripts.runtime.multidag_cl_chain04.synthetic import fixture
+        entry = next(item for item in descriptor["arms"] if item["job"]["mode"] == "BAL")
+        result = completed(entry, directory, state["arms"][entry["job"]["id"]])
+        rt = bal.make_runtime("BAL", 100, descriptor["source"]["head"], entry["binding"])
+        read_completed(rt, Path(entry["path"]), epochs=entry["job"]["epochs"])
+        inputs, _ = fixture(rt.device, lengths=(1, 2, 3, 17))
+        rt.model.eval()
+        _, report = bal.online_batch(PTrack(rt.model), PTrack(rt.model.deployment()), inputs)
+        return {"scope": "CPU_SYNTHETIC_ONLY", "deployment": "V100_REQUIRED", "result_sha": json_identity(result), "native": report}
+    device, environment = target_environment()
+    if json_identity(environment) != json_identity(descriptor["environment"]):
+        raise ValueError("online target environment differs")
+    summary = independent(directory / "analysis.json", args.analysis_sha)
+    if summary["decision"]["scientific"] != "BEST_ONLINE_ELIGIBLE" or summary["descriptor_sha"] != args.receipt:
+        raise ValueError("the independently bound scientific result is ineligible for Best qualification")
+    check = lambda: budget_check(state, device=device, directory=directory)
+    datasets, history, _ = bal.certified_history(HISTORICAL, verify_weights=False)
+    receipts = {}
+    from scripts.runtime.multidag_cl_v2_ahr.v100 import configure_online
+
+    for entry in descriptor["arms"]:
+        job = entry["job"]
+        if job["mode"] != "BAL":
+            continue
+        check()
+        seed = str(job["seed"])
+        result = completed(entry, directory, state["arms"][job["id"]])
+        rt = bal.make_runtime("BAL", job["seed"], args.approved_head, entry["binding"], datasets=datasets, history=history)
+        configure_online()
+        receipts[seed] = bal.best_online(rt, Path(entry["path"]), result, entry["tape"], job["seed"], history,
+                                         descriptor["certificate"], check)
+        receipts[seed]["history"] = analysis.history_effect(result["Best"]["predictions"], receipts[seed]["arms"]["BAL"]["00"],
+                                                            descriptor["baseline"][seed]["Best"], receipts[seed]["arms"]["V1"]["00"])
+        atomic(directory / "best-online-progress.json", receipts)
+    deployment = "PASS" if all(r["deployment"] == "PASS" for r in receipts.values()) else "HOLD"
+    if descriptor["plan"]["round"] == "screen":
+        passed = receipts["100"]["history"]["pass"]
+        verdict = "AWAITING_EXTENSION_REVIEW" if passed and deployment == "PASS" else ("DEPLOYMENT_HOLD" if passed else "STOP_CLOSED")
+    else:
+        prior = descriptor["prior"]["online_history"]["100"]
+        all_history = [prior, *(r["history"] for r in receipts.values())]
+        passed = (sum(r["pass"] for r in all_history) >= 4
+                  and all(sum(r["BAL"][k] for r in all_history) > 0 for k in ("delta_correct", "delta_wf")))
+        verdict = "FIXED_POPULATION_DIRECTION" if passed and deployment == "PASS" else ("DEPLOYMENT_HOLD" if passed else "STOP_CLOSED")
+    return {"scope": "FORMAL_BEST_DEV_ONLY", "deployment": deployment, "scientific": verdict, "history_pass": passed,
+            "controls_online": "NOT_RUN", "seeds": receipts, **HOLD}
+
+
+def archive_files(descriptor, directory, state):
+    summary = independent(directory / "analysis.json", state["analysis_sha"])
+    files = {"descriptor.json": (directory / "descriptor.json").read_bytes(),
+             "state.json": analysis.encode(state)}
+    if (directory / "best-online.json").is_file():
+        value = independent(directory / "best-online.json", state["best_sha"])
+        files["best-online.json"] = analysis.encode(value)
+        if value["scope"] == "FORMAL_BEST_DEV_ONLY":
+            summary["decision"].update(scientific=value["scientific"], deployment=value["deployment"])
+            summary["online_history"] = {seed: record["history"] for seed, record in value["seeds"].items()}
+    for name in ("best-online-progress.json", "target_qualification.json"):
+        evidence = directory / name
+        if evidence.is_file():
+            files["arms/qualification/" + name] = checked(evidence).read_bytes()
+    files["analysis.json"] = analysis.encode(summary)
+    for name in analysis.COLUMNS:
+        files[f"tables/{name}.csv"] = checked(directory / (name + ".csv")).read_bytes()
+    files["plot_index.json"] = analysis.encode({"trajectory": "tables/trajectory.csv", "endpoints": "tables/endpoints.csv",
+                                               "mechanism": "tables/credit.csv", "paired": "analysis.json"})
+    for entry in descriptor["arms"]:
+        key = entry["job"]["id"]
+        journal = directory / (key + ".journal.json")
+        run = checked(Path(entry["path"]))
+        for path in (journal, run / "run_identity.json", run / "result.json"):
+            if path.is_file():
+                files[f"arms/{key}/{path.name}"] = checked(path).read_bytes()
+    return files
+
+
+def dispatch(args):
+    if Path.cwd().resolve() != bal.ROOT:
+        raise ValueError("run the BAL entry point at the repository root")
+    torch.set_num_threads(2 if args.synthetic else 24)
+    batch = plan(args)
+    if args.action == "plan":
+        templates = {}
+        for action in ("preflight", "run", "resume-training", "best-online"):
+            stage = copy(args)
+            stage.action = action
+            stage.receipt = None if action == "preflight" else args.receipt
+            stage.journal_sha = args.journal_sha if action == "resume-training" else None
+            stage.analysis_sha = args.analysis_sha if action == "best-online" else None
+            templates[action] = approval(stage, batch)
+        return {"plan": batch, "plan_sha": json_identity(batch), "formal_commands": commands(args),
+                "approval_templates": templates, "git_whitelist": list(WHITELIST),
+                "archive_only": ["descriptors", "receipts", "journals", "logs", "tables", "zip"],
+                "real_permission": "SEPARATE_REVIEW_REQUIRED"}
+    base = paths(args)
+    directory = checked(base.manifest_root)
+    gpu_action = args.formal and args.action in ("preflight", "run", "resume-training", "best-online")
+    if gpu_action:
+        authorization = independent(args.approval_file or Path("__missing_BAL_approval__"), args.approval_sha)
+        if json_identity(authorization) != json_identity(approval(args, batch)):
+            raise ValueError("stage approval differs from the exact scope and budget")
+        subprocess.run([sys.executable, "-B", GUARD, "multidag"], check=True, stdout=sys.stderr)
+    if args.action == "preflight":
+        directory.mkdir(parents=True, exist_ok=False)
+        state = {"task": bal.TASK, "schema": bal.SCHEMA, "plan_sha": json_identity(batch), "failures": [],
+                 "qualify": "PENDING", "analysis": "PENDING", "verification": "PENDING", "publication": "PENDING",
+                 "gpu_started": None, "gpu_seconds": 0., "gpu_limit": batch["budget"]["gpu_hours"] * 3600,
+                 "disk_limit": batch["budget"]["disk_gib"] << 30, "p0_sealed": False,
+                 "run_paths": [paths(args, j["id"]).run_root.as_posix() for j in batch["jobs"]],
+                 "arms": {j["id"]: {"training": "PENDING", "executed": 0, "targets": 0, "exit_code": None} for j in batch["jobs"]},
+                 **HOLD}
+        atomic(directory / "state.json", state)
+    if args.action == "status":
+        state = read(checked(directory / "state.json"))
+        validate_hold(state)
+        exact(state["plan_sha"], json_identity(batch))
+        for job, record in state["arms"].items():
+            journal = checked(directory / (job + ".journal.json"))
+            if journal.is_file():
+                raw = journal.read_bytes()
+                value = decode(raw)
+                record["live_journal"] = {k: value[k] for k in ("executed", "targets", "pending")}
+                record["live_journal"]["sha256"] = digest(raw)
+        return state
+    with lock(directory):
+        state = read(checked(directory / "state.json"))
+        validate_hold(state)
+        exact(state["plan_sha"], json_identity(batch))
+        try:
+            if gpu_action:
+                if state["gpu_started"] is not None:
+                    state["gpu_seconds"] += max(0., time() - state["gpu_started"])
+                state["gpu_started"] = time()
+                atomic(directory / "state.json", state)
+            if args.action == "preflight":
+                result = preflight(args, batch, directory, state)
+                state["descriptor_sha"] = result["descriptor_sha"]
+                return result
+            exact(state["descriptor_sha"], args.receipt or "")
+            descriptor = independent(directory / "descriptor.json", args.receipt)
+            validate_hold(descriptor)
+            if state["qualify"] == "PASS" and (gpu_action or args.synthetic):
+                if json_identity(sources(args, batch)) != json_identity(descriptor["source"]):
+                    raise ValueError("source closure differs from preflight")
+            if args.action in ("run", "resume-training"):
+                return run_batch(args, descriptor, directory, state)
+            if args.action in ("analyze", "resume-analysis"):
+                if state["analysis"] == "COMPLETE" or (args.action == "resume-analysis" and state["analysis"] != "FAILED"):
+                    raise ValueError("analysis is sealed or requires a recorded failed attempt")
+                summary, tables = analyze_batch(descriptor, directory, state)
+                for name, rows in tables.items():
+                    checked(directory / (name + ".csv")).write_bytes(analysis.csv_bytes(rows, analysis.COLUMNS[name]))
+                atomic(directory / "analysis.json", summary)
+                state.update(analysis="COMPLETE", analysis_sha=sha256_file(directory / "analysis.json"))
+                return {"analysis_sha": state["analysis_sha"], "decision": summary["decision"], "incomplete_arms": summary["incomplete_arms"]}
+            if args.action == "best-online":
+                if state.get("best_attempted") or state["analysis"] != "COMPLETE" or state["p0_sealed"]:
+                    raise ValueError("Best qualification needs sealed analysis and an unused authorization")
+                if not args.synthetic:
+                    exact(state["analysis_sha"], args.analysis_sha or "")
+                state["best_attempted"] = True
+                atomic(directory / "state.json", state)
+                value = online(args, descriptor, directory, state)
+                atomic(directory / "best-online.json", value)
+                state["best_sha"] = sha256_file(directory / "best-online.json")
+                state["deployment"] = value["deployment"]
+                return {k: value[k] for k in ("scope", "deployment")}
+            output = checked(base.analysis_root / (args.batch_id + ".zip"))
+            if args.action == "collect":
+                output.parent.mkdir(parents=True, exist_ok=True)
+                raw = analysis.bundle(archive_files(descriptor, directory, state))
+                analysis.verify_bundle(raw, digest(raw), args.receipt)
+                with output.open("xb") as stream:
+                    stream.write(raw)
+                state.update(publication="ARCHIVED", archive_sha=digest(raw))
+                return {"path": output.as_posix(), "archive_sha": state["archive_sha"]}
+            exact(state["archive_sha"], args.archive_sha or "")
+            result = analysis.verify_bundle(output.read_bytes(), args.archive_sha, args.receipt)
+            state["verification"] = "PASS"
+            return {"verification": "PASS", "scientific": result["decision"]["scientific"], "archive_sha": args.archive_sha}
+        except BaseException as exc:
+            if args.action in ("analyze", "resume-analysis") and state["analysis"] != "COMPLETE":
+                state["analysis"] = "FAILED"
+            phase = "P0" if state["p0_sealed"] or args.action == "preflight" else "P1"
+            state["failures"].append({"priority": phase, "stage": args.action, "exit_code": 1,
+                                      "error": type(exc).__name__, "message": str(exc), "traceback": traceback.format_exc()})
+            if args.action == "preflight":
+                state["qualify"] = "FAILED"
+                atomic(directory / "descriptor.json", {"plan": batch, "source": {"head": git("rev-parse", "HEAD")},
+                       "arms": [], "certificate": {}, "baseline": {}, "qualification": "FAILED", **HOLD})
+                state["descriptor_sha"] = sha256_file(directory / "descriptor.json")
+            raise
+        finally:
+            if gpu_action:
+                state["gpu_seconds"] += max(0., time() - state["gpu_started"])
+                state["gpu_started"] = None
+            atomic(directory / "state.json", state)
+
+
+def main(argv=None):
+    args = arguments(argv)
+    try:
+        print(analysis.encode(dispatch(args)).decode(), end="")
+    except Exception as exc:
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

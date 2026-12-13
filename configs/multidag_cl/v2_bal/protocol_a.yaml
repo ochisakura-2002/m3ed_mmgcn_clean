@@ -1,0 +1,15 @@
+schema: merc_bal_protocol_a_v1
+task: MERC-BAL-SOL-001
+enabled: false
+mode: "OFF"
+candidate: BAL
+controls: [REV, SCALE]
+reference: V1_CERTIFIED_REUSE
+source_config: configs/multidag_cl/deep_integrated_003/seed100.yaml
+paired_config: configs/multidag_cl/deep_integrated_003_multiseed/paired_v1.yaml
+screen: {seeds: [100], updates: 630, targets: 434700, gpu_hours: 2, disk_gib: 3}
+extension: {seeds: [42, 2024, 2026, 3407], updates: 2520, targets: 1738800, gpu_hours: 4, disk_gib: 9}
+epochs: 30
+updates_per_arm: 210
+targets_per_arm: 144900
+test: HOLD

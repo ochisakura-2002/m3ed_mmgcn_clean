@@ -1,0 +1,25 @@
+schema: merc_co_design_sol_001_v1
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+seed: 100
+test: HOLD
+arms:
+  "OFF": [native, "off"]
+  AB: [pair, balanced]
+  A: [pair, "off"]
+  B: [native, balanced]
+  S+B: [scalar, balanced]
+  A+U: [pair, uniform]
+a: 0.25
+tau: 1.0
+lambda: 0.10
+epochs: 30
+steps: 210
+targets: 144900
+screen:
+  minimum_correct: 701
+  dev_targets: 980
+  minimum_weighted_f1: 0.7109162689688828
+  ideal_correct: 706
+  max_arms: 5
+  max_updates: 1050
+  max_targets: 724500

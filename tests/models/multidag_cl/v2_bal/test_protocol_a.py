@@ -1,11 +1,14 @@
 """Independent coefficient/adjoint oracles and the actual BAL entry points."""
 
 from copy import deepcopy
+import io
 from itertools import permutations
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 from types import SimpleNamespace
 from uuid import uuid4
 from zipfile import ZipFile
@@ -342,6 +345,24 @@ def test_checkpoint_arm_identity_and_no_update_replay(task_tmp):
         assert {k: v for k, v in l.items() if k != "update_seconds"} == {k: v for k, v in rr.items() if k != "update_seconds"}
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing error uses WinError")
+def test_atomic_journal_replace_retries_same_bytes(task_tmp, monkeypatch):
+    target = task_tmp / "journal.json"
+    target.write_bytes(b"old")
+    replace = Path.replace
+    attempts = []
+
+    def briefly_locked(part, destination):
+        attempts.append(part)
+        if len(attempts) == 1:
+            raise PermissionError(13, "fixture sharing violation", str(destination), 32)
+        return replace(part, destination)
+
+    monkeypatch.setattr(Path, "replace", briefly_locked)
+    cli.atomic_bytes(target, b"new")
+    assert target.read_bytes() == b"new" and attempts[0] == attempts[1]
+
+
 @pytest.mark.parametrize("command", ("help", "refuse-formal", "bad-path", "bad-scope"))
 def test_cli_early_rejections(command):
     actions = {"help": ["--help"], "refuse-formal": ["run", "--formal"],
@@ -390,6 +411,23 @@ def test_real_cli_synthetic_lifecycle():
     assert invoke("best-online", *receipt)["deployment"] == "V100_REQUIRED"
     bundle = invoke("collect", *receipt)
     assert invoke("verify", *receipt, "--archive-sha", bundle["archive_sha"])["verification"] == "PASS"
+    with ZipFile(bundle["path"]) as archive:
+        files = {name: archive.read(name) for name in archive.namelist() if name != "SHA256SUMS"}
+    table = "tables/credit.csv"
+    files[table] = b"".join(files[table].splitlines(keepends=True)[:-1])
+    summary = cli.decode(files["analysis.json"])
+    summary["table_sha256"]["credit"] = a.digest(files[table])
+    files["analysis.json"] = a.encode(summary)
+    state = cli.decode(files["state.json"])
+    state["analysis_sha"] = a.digest(files["analysis.json"])
+    best = cli.decode(files["best-online.json"])
+    best["analysis_sha"] = state["analysis_sha"]
+    files["best-online.json"] = a.encode(best)
+    state["best_sha"] = a.digest(files["best-online.json"])
+    files["state.json"] = a.encode(state)
+    damaged = a.bundle(files)
+    with pytest.raises(ValueError, match="mechanism table"):
+        a.verify_bundle(damaged, a.digest(damaged), descriptor)
     assert invoke("verify", *receipt, "--archive-sha", "0"*64, ok=False)
     assert len(invoke("status")["failures"]) == 3
 
@@ -442,12 +480,104 @@ def test_formal_head_gate(monkeypatch):
             "\n".join("M\t" + path for path in cli.FIX_FILES),
     }
     monkeypatch.setattr(cli, "git", lambda *args: responses[args])
+    monkeypatch.setattr(cli, "FIX01_HEAD", child)
     cli.check_fix_head(child, child)
     with pytest.raises(ValueError, match="direct"):
         cli.check_fix_head(child, cli.BAL_HEAD)
     responses[("diff", "--no-renames", "--name-status", cli.BAL_HEAD, child)] += "\nM\tmodel.py"
     with pytest.raises(ValueError, match="whitelist"):
         cli.check_fix_head(child, child)
+
+
+def test_head_gate_against_real_git_parent_and_diff(monkeypatch):
+    # Use the existing FIX-01 commit as a real Git child in the FIX-02 gate.
+    first_fix = cli.FIX01_HEAD
+    monkeypatch.setattr(cli, "FIX01_HEAD", cli.BAL_HEAD)
+    cli.check_fix_head(first_fix, first_fix)
+    with pytest.raises(ValueError, match="direct"):
+        cli.check_fix_head(first_fix, "0" * 40)
+    monkeypatch.setattr(cli, "FIX02_FILES", cli.FIX02_FILES[:-1])
+    with pytest.raises(ValueError, match="whitelist"):
+        cli.check_fix_head(first_fix, first_fix)
+
+
+def test_inherit_audited_descriptor_and_seed_maps(task_tmp, monkeypatch):
+    archive = os.environ.get("MERC_BAL_FIX02_AUDIT_ARCHIVE")
+    if not archive:
+        pytest.skip("MERC_BAL_FIX02_AUDIT_ARCHIVE supplies the independently audited FIX-01 evidence")
+    task_tmp = task_tmp.resolve()
+    child = "e" * 40
+    date, name = cli.LEGACY_BATCH
+    args = cli.arguments(["inherit", "--formal", "--batch-id", name, "--experiment-date", date,
+                          "--approved-head", child, "--receipt", cli.FIX01_EVIDENCE["descriptor.json"],
+                          "--approval-file", "approval.json", "--approval-sha", cli.FIX01_EVIDENCE["run-approval.json"]])
+    batch = cli.plan(args)
+    base = cli.paths(args)
+    manifest = base.manifest_root
+    previous = manifest / "fix-01"
+    destination = manifest / "fix-02"
+    output = base.analysis_root / (name + ".zip")
+    with tarfile.open(archive) as outer:
+        inner = next(m for m in outer if m.name.endswith(".tar.gz"))
+        with tarfile.open(fileobj=io.BytesIO(outer.extractfile(inner).read())) as audit:
+            members = {m.name.split("/", 1)[1]: audit.extractfile(m).read()
+                       for m in audit.getmembers() if m.isfile()}
+    before_raw = members["evidence/fix-01/state.json"]
+    raw = members["evidence/fix-01/descriptor.json"]
+    old = a.decode(raw)
+    source = deepcopy(old["source"])
+    source["head"] = child
+    for path in cli.FIX02_FILES:
+        source["files_sha256"][path] = a.digest(Path(path).read_bytes().replace(b"\r\n", b"\n"))
+    monkeypatch.chdir(task_tmp)
+    monkeypatch.setattr(r, "ROOT", task_tmp)
+    previous.mkdir(parents=True)
+    for path, body in ((previous / "state.json", before_raw), (previous / "descriptor.json", raw),
+                       (Path("approval.json"), members["previous/run-approval.json"]),
+                       *((manifest / n, members["evidence/" + n]) for n in cli.LEGACY_SHA)):
+        path.write_bytes(body)
+    cert = cli.read(previous / "descriptor.json")["certificate"]
+    live = {field: cert[field] for field in r.LIVE_CERTIFICATE_FIELDS}
+    for field in ("rng_chains", "tapes"):
+        integers = {int(seed): sha for seed, sha in live[field].items()}
+        assert set(integers) == {42, 100, 2024, 2026, 3407}
+        assert cli.json_identity(integers) != cli.json_identity(cert[field])
+        live[field] = r.seed_digests(integers)
+    cli.atomic(Path("live.json"), live)
+    r.validate_history_certificate(cli.read(Path("live.json")), cert)
+    live["tapes"]["100"] = "0" * 64
+    with pytest.raises(ValueError, match="historical assets"):
+        r.validate_history_certificate(live, cert)
+    job = batch["jobs"][0]["id"]
+    journal = previous / (job + ".journal.json")
+    journal.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="existing run or journal"):
+        cli.inherit_fix01(args, batch, source, manifest, destination, output)
+    assert not (destination / "state.json").exists()
+    journal.unlink()
+    changed = deepcopy(source)
+    changed["files_sha256"].pop(next(iter(changed["files_sha256"])))
+    with pytest.raises(ValueError, match="loaded closure"):
+        cli.inherit_fix01(args, batch, changed, manifest, destination, output)
+    receipt = cli.inherit_fix01(args, batch, source, manifest, destination, output)
+    assert cli.inherit_fix01(args, batch, source, manifest, destination, output) == receipt
+    new = cli.independent(destination / "descriptor.json", receipt["descriptor_sha"])
+    state = cli.read(destination / "state.json")
+    assert state == {**a.decode(before_raw), "descriptor_sha": receipt["descriptor_sha"]}
+    assert state["failures"][0]["priority"] == "P1" and state["gpu_seconds"] == 166.6671109199524
+    assert new["qualification"] == old["qualification"] and new["certificate"] == cert
+    for parent, entry in zip(old["arms"], new["arms"]):
+        assert entry["binding"] != parent["binding"] and entry["tape"] == parent["tape"]
+        reconstructed = deepcopy(entry["recipe"])
+        reconstructed["git_head"] = cli.FIX01_HEAD
+        reconstructed["runtime"]["experiment"]["binding"] = parent["binding"]
+        assert reconstructed == parent["recipe"]
+    prefix = "arms/qualification/"
+    files = {prefix + "fix01-descriptor.json": raw, prefix + "fix01-state.json": before_raw,
+             prefix + "fix01-run-approval.json": Path("approval.json").read_bytes(),
+             prefix + "run-approval.json": (destination / "run-approval.json").read_bytes()}
+    a.verify_inheritance(files, new, state, receipt["descriptor_sha"])
+    assert (previous / "descriptor.json").read_bytes() == raw and (previous / "state.json").read_bytes() == before_raw
 
 
 def fixture_predictions(correct):
@@ -463,11 +593,13 @@ def fixture_predictions(correct):
     return rows
 
 
-def test_formal_screen_uses_original_ledger_and_real_archive(monkeypatch):
+@pytest.mark.parametrize("best_fails", (False, True))
+def test_formal_screen_uses_original_ledger_and_real_archive(monkeypatch, best_fails):
     # Leave room for original batch IDs and atomic journal names on Windows.
     task_tmp = Path("tmp") / ("bal-formal-" + uuid4().hex[:8])
     task_tmp.mkdir(parents=True)
     child = "c" * 40
+    monkeypatch.setattr(cli, "FIX01_HEAD", child)
     date, batch_id = cli.LEGACY_BATCH
     common = ["--formal", "--experiment-date", date, "--batch-id", batch_id, "--approved-head", child]
     monkeypatch.setattr(cli, "paths", lambda args, run_id=None: cli.resolve_output_paths(
@@ -563,7 +695,13 @@ def test_formal_screen_uses_original_ledger_and_real_archive(monkeypatch):
     def certified_inputs(args, *, verify_weights):
         assert args is cli.HISTORICAL
         calls.append(verify_weights)
-        return data, history, {"structure": {"max_train_length": 128, "max_dev_length": 49}, "archives": {}}
+        fields = dict.fromkeys(r.LIVE_CERTIFICATE_FIELDS, {})
+        seeds = {seed: cli.json_identity(seed) for seed in (42, 100, 2024, 2026, 3407)}
+        fields.update(structure={"max_train_length": 128, "max_dev_length": 49},
+                      tapes=r.seed_digests(seeds), rng_chains=r.seed_digests(seeds))
+        if verify_weights:
+            fields.update(five_seed_archive={}, weight_certificates={})
+        return data, history, fields
     monkeypatch.setattr(r, "certified_history", certified_inputs)
 
     make_runtime = r.make_runtime
@@ -642,8 +780,9 @@ def test_formal_screen_uses_original_ledger_and_real_archive(monkeypatch):
                 n = job["valid_targets"]
                 ids = job["dialogue_ids"]
                 credit = {key: None for key in a.COLUMNS["credit"][7:]}
-                credit.update(map_sha256="0"*64, original={"D": 2.0}, bal={"D": 1.0},
-                              selected={"D": 1.0}, rev={"D": 2.0})
+                credit.update(map_sha256="0"*64, original={"D": 2.0, "norm": 1., "first_share": .5},
+                              bal={"D": 1.0, "norm": 1., "first_share": .5})
+                credit.update(selected=credit["bal"], rev=credit["original"])
                 credits = [{**credit, "n": turns} for turns in
                            [n // len(ids) + int(j < n % len(ids)) for j in range(len(ids))]]
                 if not resume or ep > 1:
@@ -691,6 +830,22 @@ def test_formal_screen_uses_original_ledger_and_real_archive(monkeypatch):
     assert decision["decision"]["scientific"] == "BEST_ONLINE_ELIGIBLE"
     with pytest.raises(ValueError, match="authorization"):
         invoke("collect", *bound)
+    if best_fails:
+        def fail_online(*args):
+            raise RuntimeError("fixture Best device failure after authorization")
+
+        monkeypatch.setattr(r, "best_online", fail_online)
+        with pytest.raises(RuntimeError, match="fixture Best device failure"):
+            invoke("best-online", *bound, "--analysis-sha", decision["analysis_sha"])
+        status = invoke("status")
+        assert status["best_attempted"] and status["best_status"] == "FAILED" and status["deployment"] == "HOLD"
+        bundle = invoke("collect", *bound)
+        verified = invoke("verify", *bound, "--archive-sha", bundle["archive_sha"])
+        assert verified["scientific"] == "BEST_ONLINE_ELIGIBLE"
+        with ZipFile(bundle["path"]) as archive:
+            assert "best-online.json" not in archive.namelist()
+            assert json.loads(archive.read("state.json"))["failures"][-1]["stage"] == "best-online"
+        return
     monkeypatch.setattr(r, "best_online", lambda rt, run, result, tape, seed, history, certificate, budget: {
         "arms": {"BAL": {"00": fixture_predictions(740)}, "V1": {"00": fixture_predictions(690)}},
         "deployment": "PASS"})
@@ -703,6 +858,16 @@ def test_formal_screen_uses_original_ledger_and_real_archive(monkeypatch):
                                ("target_qualification.json", "target_qualification.json")):
             assert archive.read(qualification_root + archived) == (manifest / name).read_bytes()
         assert qualification_root + "reuse-proof.json" not in archive.namelist()
+        files = {name: archive.read(name) for name in archive.namelist() if name != "SHA256SUMS"}
+    changed = a.decode(files["best-online.json"])
+    changed["analysis_sha"] = "0" * 64
+    files["best-online.json"] = a.encode(changed)
+    archived_state = a.decode(files["state.json"])
+    archived_state["best_sha"] = a.digest(files["best-online.json"])
+    files["state.json"] = a.encode(archived_state)
+    corrupt = a.bundle(files)
+    with pytest.raises(ValueError, match="receipt binding"):
+        a.verify_bundle(corrupt, a.digest(corrupt), receipt)
     verified = invoke("verify", *bound, "--archive-sha", bundle["archive_sha"])
     assert verified["scientific"] == "AWAITING_EXTENSION_REVIEW"
     assert calls == [True, False, False, False]

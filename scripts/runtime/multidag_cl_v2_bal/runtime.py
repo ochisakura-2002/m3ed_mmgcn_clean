@@ -4,6 +4,7 @@ from copy import deepcopy
 import csv
 import json
 from pathlib import Path
+import re
 import tarfile
 from time import perf_counter
 
@@ -44,6 +45,10 @@ SCREEN = {"seeds": [100], "updates": 630, "targets": 434700, "gpu_hours": 2, "di
 EXTENSION = {"seeds": [42, 2024, 2026, 3407], "updates": 2520, "targets": 1738800, "gpu_hours": 4, "disk_gib": 9}
 EPOCHS, UPDATES, TARGETS = 30, 210, 144900
 TINY_EPOCHS = 3
+HISTORY_SEEDS = frozenset(map(str, (100, *EXTENSION["seeds"])))
+LIVE_CERTIFICATE_FIELDS = {"archives", "environment", "history", "population", "projection", "rng_chains",
+                           "structure", "tapes", "v1_analysis_reference_sha256"}
+PREFLIGHT_ONLY_FIELDS = {"five_seed_archive", "weight_certificates"}
 
 
 def config():
@@ -226,9 +231,22 @@ def certified_history(args, *, verify_weights):
     if rng[100] != ref.paired["rng_chain"]:
         raise ValueError("seed100 certified RNG chain differs")
     certificate["archives"] = archive["archives"]
-    certificate["tapes"] = {seed: json_identity(tapes[str(seed)]) for seed in sorted(runs)}
-    certificate["rng_chains"] = {seed: json_identity(rows) for seed, rows in rng.items()}
+    certificate["tapes"] = seed_digests({seed: json_identity(tapes[str(seed)]) for seed in runs})
+    certificate["rng_chains"] = seed_digests({seed: json_identity(rows) for seed, rows in rng.items()})
     return datasets, (ref.original["data_identity"], tapes, runs, rng), certificate
+
+
+def seed_digests(values):
+    if (any(type(seed) is not int for seed in values) or {str(seed) for seed in values} != HISTORY_SEEDS
+            or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in values.values())):
+        raise ValueError("invalid five-seed historical digest map")
+    return {str(seed): value for seed, value in values.items()}
+
+
+def validate_history_certificate(live, saved):
+    if (set(live) != LIVE_CERTIFICATE_FIELDS or set(saved) != LIVE_CERTIFICATE_FIELDS | PREFLIGHT_ONLY_FIELDS
+            or any(json_identity(live[field]) != json_identity(saved[field]) for field in LIVE_CERTIFICATE_FIELDS)):
+        raise ValueError("live historical assets differ from preflight")
 
 
 def audit_tape(runtime, epochs, expected=None):

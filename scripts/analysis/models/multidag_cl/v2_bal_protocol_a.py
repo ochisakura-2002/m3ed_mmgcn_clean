@@ -1,12 +1,14 @@
 """BAL-only result validation, predeclared decision gates and portable evidence."""
 
 from collections import defaultdict
+from copy import deepcopy
 import csv
 import io
 import itertools
 import json
 import math
 from pathlib import PurePosixPath
+import re
 import zipfile
 
 import numpy as np
@@ -32,6 +34,23 @@ COLUMNS = {
                "bal_rev_distance", "original_selected_dot", "scale_ratio", "scale_norm_error", "scale_direction_cosine",
                "native_x_norm", "correction_norm", "relative_correction", "correction_native_cosine"),
 }
+
+
+def inherit_descriptor(previous, source, evidence):
+    """Rebind only the source and the two source-dependent fields of each native recipe."""
+    descriptor = deepcopy(previous)
+    descriptor.update(source=source, inheritance=evidence)
+    for entry in descriptor["arms"]:
+        job, recipe = entry["job"], entry["recipe"]
+        previous_binding = json_identity({"plan": previous["plan"], "source": previous["source"], "job": job})
+        exact(entry["binding"], previous_binding)
+        exact(recipe["runtime"]["experiment"]["binding"], previous_binding)
+        if recipe["git_head"] != previous["source"]["head"]:
+            raise ValueError("previous recipe HEAD differs")
+        entry["binding"] = json_identity({"plan": previous["plan"], "source": source, "job": job})
+        recipe["git_head"] = source["head"]
+        recipe["runtime"]["experiment"]["binding"] = entry["binding"]
+    return descriptor
 
 
 def performance(correct, weighted_f1, total=980):
@@ -114,6 +133,31 @@ def validate_result(result, tape, *, mode, seed, epochs, synthetic):
         if (endpoint["metrics"] != original["dev"] or any(not math.isclose(endpoint["metrics"][k], summary[k], abs_tol=1e-12)
                                                             for k in FIELDS)):
             raise ValueError("endpoint score differs from the independently checked predictions")
+
+
+def credit_rows(result, entry, maps):
+    job = entry["job"]
+    for epoch in result["history"]:
+        ep = epoch["epoch"]
+        for step, batch in zip(epoch["steps"], entry["tape"]["train"][str(ep)]):
+            rows = step["credit"]
+            if job["mode"] == "OFF":
+                if rows is not None:
+                    raise ValueError("OFF unexpectedly contains credit records")
+                continue
+            ids = batch["dialogue_ids"]
+            if not isinstance(rows, list) or len(rows) != len(ids):
+                raise ValueError("missing or misaligned credit records")
+            for did, row in zip(ids, rows):
+                identity = row["n"], row["map_sha256"]
+                if (type(row["n"]) is not int or row["n"] < 1 or not re.fullmatch(r"[0-9a-f]{64}", row["map_sha256"])
+                        or maps.setdefault(did, identity) != identity
+                        or any(set(row[name]) != {"D", "norm", "first_share"}
+                               for name in ("original", "bal", "rev", "selected"))):
+                    raise ValueError("invalid or inconsistent mechanism record for dialogue")
+                yield {"seed": job["seed"], "mode": job["mode"], "epoch": ep, "step": step["step"], "dialogue": did, **row}
+            if sum(r["n"] for r in rows) != batch["valid_targets"]:
+                raise ValueError("credit targets differ from the native sampler")
 
 
 def csv_bytes(rows, columns):
@@ -216,6 +260,34 @@ def bundle(files):
     return out.getvalue()
 
 
+def verify_inheritance(files, descriptor, state, descriptor_sha):
+    evidence = descriptor["inheritance"]
+    prefix = "arms/qualification/"
+    prior = {}
+    for name, sha in evidence["fix01_sha256"].items():
+        raw = files[prefix + "fix01-" + name]
+        exact(digest(raw), sha)
+        prior[name] = decode(raw)
+        validate_hold(prior[name])
+    previous = prior["descriptor.json"]
+    before = prior["state.json"]
+    old_source, new_source = previous["source"], descriptor["source"]
+    old, new = old_source["files_sha256"], new_source["files_sha256"]
+    changes = {p: {"fix01": old[p], "fix02": new[p]} for p in old.keys() & new.keys() if old[p] != new[p]}
+    if (old.keys() != new.keys() or old_source["head"] != evidence["fix01_head"]
+            or old_source["frozen"] != new_source["frozen"] or changes != evidence["source_changes"]
+            or descriptor != inherit_descriptor(previous, new_source, evidence)
+            or state["qualify"] != before["qualify"]
+            or state["failures"][:len(before["failures"])] != before["failures"]
+            or state["gpu_seconds"] < before["gpu_seconds"]
+            or any(before[k] != state[k] for k in ("plan_sha", "gpu_limit", "disk_limit", "original_gpu_seconds", "budget_paths"))):
+        raise ValueError("archived source, recipe, budget or failure inheritance differs")
+    approved = {**prior["run-approval.json"], "receipt": descriptor_sha, "head": new_source["head"],
+                "qualification_contract": evidence["contract"]}
+    if decode(files[prefix + "run-approval.json"]) != approved:
+        raise ValueError("archived run approval differs from the inherited authorization")
+
+
 def verify_bundle(raw, sha, descriptor_sha):
     exact(digest(raw), sha)
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -234,12 +306,23 @@ def verify_bundle(raw, sha, descriptor_sha):
     for record in (descriptor, descriptor["plan"], summary, state):
         validate_hold(record)
     plan = descriptor["plan"]
+    bound_tables = summary.get("table_sha256")
     if (summary["schema"] != SCHEMA or summary["descriptor_sha"] != descriptor_sha
             or summary["scope"] != plan["scope"] or summary["round"] != plan["round"]
             or summary["head"] != descriptor["source"]["head"] or state["plan_sha"] != json_identity(plan)
             or state["descriptor_sha"] != descriptor_sha or state["publication"] != "ARCHIVED"
             or state["analysis"] != "COMPLETE"):
         raise ValueError("archive state, descriptor or analysis identity differs")
+    if "inheritance" in descriptor:
+        verify_inheritance(files, descriptor, state, descriptor_sha)
+    if bound_tables is not None:
+        exact(digest(files["analysis.json"]), state["analysis_sha"])
+        if set(bound_tables) != set(COLUMNS):
+            raise ValueError("archive table inventory differs from analysis")
+        for table, table_sha in bound_tables.items():
+            exact(digest(files[f"tables/{table}.csv"]), table_sha)
+    elif "inheritance" in descriptor:
+        raise ValueError("inherited screen archive needs bound tables")
     qualification = descriptor["qualification"]
     if plan["scope"] == "FORMAL_TRAIN_DEV" and state["qualify"] == "PASS":
         exact(digest(files["arms/qualification/target_qualification.json"]), qualification["receipt_sha"])
@@ -255,14 +338,24 @@ def verify_bundle(raw, sha, descriptor_sha):
             exact(digest(proof), qualification["reuse"]["proof_sha"])
             if decode(proof) != qualification["reuse"]["proof"]:
                 raise ValueError("archive reuse proof differs")
+    online = None
     if "best-online.json" in files:
         exact(digest(files["best-online.json"]), state["best_sha"])
         online = decode(files["best-online.json"])
+        if bound_tables is not None:
+            expected_results = {j["id"]: state["arms"][j["id"]]["result_sha"] for j in plan["jobs"] if j["mode"] == "BAL"}
+            if (state.get("best_status") != "COMPLETE" or state["deployment"] != online["deployment"]
+                    or online["descriptor_sha"] != descriptor_sha or online["analysis_sha"] != state["analysis_sha"]
+                    or online["arm_results_sha"] != expected_results):
+                raise ValueError("archive Best-online receipt binding differs")
         if plan["scope"] == "FORMAL_TRAIN_DEV":
             validate_hold(online)
-            if (online["scope"] != "FORMAL_BEST_DEV_ONLY" or online["deployment"] != summary["decision"]["deployment"]
-                    or online["scientific"] != summary["decision"]["scientific"]):
+            if (online["scope"] != "FORMAL_BEST_DEV_ONLY" or (bound_tables is None and (
+                    online["deployment"] != summary["decision"]["deployment"]
+                    or online["scientific"] != summary["decision"]["scientific"]))):
                 raise ValueError("archive Best-online decision differs")
+    elif state.get("best_sha") or state.get("best_status") == "COMPLETE":
+        raise ValueError("archive is missing the committed Best-online receipt")
     for table, columns in COLUMNS.items():
         table_columns(files[f"tables/{table}.csv"], columns)
     def records(table):
@@ -280,6 +373,33 @@ def verify_bundle(raw, sha, descriptor_sha):
     if set(trajectory) != set(completed) or set(summary["incomplete_arms"]) != {
             j["id"] for j in plan["jobs"] if (str(j["seed"]), j["mode"]) not in completed}:
         raise ValueError("archive trajectory differs from the completed arm grid")
+    if bound_tables is not None:
+        maps, credit = {}, []
+        for entry in descriptor["arms"]:
+            job = entry["job"]
+            if (str(job["seed"]), job["mode"]) not in completed:
+                continue
+            arm = state["arms"][job["id"]]
+            prefix = f"arms/{job['id']}/"
+            result_raw = files[prefix + "result.json"]
+            exact(digest(result_raw), arm["result_sha"])
+            exact(digest(files[prefix + job["id"] + ".journal.json"]), arm["journal_sha"])
+            if decode(files[prefix + "run_identity.json"]) != entry["recipe"]:
+                raise ValueError("archived native run identity differs from the descriptor")
+            result = decode(result_raw)
+            validate_tape(result, entry["tape"])
+            credit.extend(credit_rows(result, entry, maps))
+        if csv_bytes(credit, COLUMNS["credit"]) != files["tables/credit.csv"]:
+            raise ValueError("archived mechanism table differs from the committed update records")
+        bal_credit = defaultdict(list)
+        for record in credit:
+            if record["mode"] == "BAL":
+                bal_credit[str(record["seed"])].append(record)
+        reported = {seed: {"early": mechanism([r for r in rows if r["epoch"] <= 10], early=True),
+                           "late": mechanism([r for r in rows if r["epoch"] > 10], early=False)}
+                    for seed, rows in bal_credit.items()}
+        if summary["mechanism"] != reported:
+            raise ValueError("archived mechanism summary differs from the committed update records")
     endpoint_grid = {(seed, mode, endpoint) for seed, mode in completed for endpoint in ("Best", "E30")}
     for row in records("endpoints"):
         seed, mode, endpoint = (row[k] for k in ("seed", "mode", "endpoint"))
@@ -305,4 +425,17 @@ def verify_bundle(raw, sha, descriptor_sha):
         if not (name in {"descriptor.json", "analysis.json", "state.json", "best-online.json", "plot_index.json"}
                 or name.startswith(("tables/", "arms/")) and name.endswith((".csv", ".json"))):
             raise ValueError("unregistered archive evidence")
+    if bound_tables is not None and plan["scope"] == "FORMAL_TRAIN_DEV":
+        if online is not None:
+            if summary["decision"]["scientific"] != "BEST_ONLINE_ELIGIBLE":
+                raise ValueError("archived Best-online receipt lacks a scientific gate")
+            summary["decision"].update(scientific=online["scientific"], deployment=online["deployment"])
+            summary["online_history"] = {seed: record["history"] for seed, record in online["seeds"].items()}
+        elif state.get("best_status") == "FAILED":
+            if (not state.get("best_attempted") or state["deployment"] != "HOLD"
+                    or not any(f["stage"] == "best-online" for f in state["failures"])):
+                raise ValueError("archive Best-online failure evidence differs")
+            summary["decision"].update(deployment="HOLD", best_status="FAILED")
+        elif summary["decision"]["scientific"] == "BEST_ONLINE_ELIGIBLE":
+            raise ValueError("archive is missing the separately authorized Best-online outcome")
     return summary

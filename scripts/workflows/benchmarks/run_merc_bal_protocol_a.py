@@ -10,7 +10,7 @@ import re
 from shutil import disk_usage
 import subprocess
 import sys
-from time import time, time_ns
+from time import sleep, time, time_ns
 import traceback
 from types import SimpleNamespace
 
@@ -33,8 +33,16 @@ ENTRY = "scripts.workflows.benchmarks.run_merc_bal_protocol_a"
 GUARD = "scripts/dev/check_workstream.py"
 GROUP = "merc_v2_bal"
 BAL_HEAD = "9af0ec316c4280d96c1c4e579d4ebc992b7722f0"
+FIX01_HEAD = "d44d208832e01d6aafc423be262cb7ea9111fb3c"
 FIX = "MERC-BAL-SOL-001-FIX-01"
+FIX02 = "MERC-BAL-SOL-001-FIX-02"
 LEGACY_BATCH = ("20261213", "bal_screen_seed100_01")
+FIX01_PLAN = "8066ae61a808e69ac535f6153a509a927ba8868e5a5adf8dffd28ea97a0f82df"
+FIX01_EVIDENCE = {
+    "descriptor.json": "47f5da28d1b9ced9a65890c281b781af164eced129a627fadadb657cebeb7f13",
+    "state.json": "3abdad1990b3c096e667d7a2624912b65e0485909300802d7564249acfc9c64c",
+    "run-approval.json": "8c5eaaa0001ed163574473850f4d943fab2021ba16a6f721e672dac988f74bc7",
+}
 LEGACY_SHA = {
     "state.json": "d1a42bc80a2688f16b91eb82287214629c532f7711f9ca534b84bb092bce7c48",
     "descriptor.json": "0ae106e6f8f8bf32674d8a20a5585965cf28346460f1bf9c0a5b76f809c064fb",
@@ -45,9 +53,10 @@ WHITELIST = (bal.CONFIG, "scripts/runtime/multidag_cl_v2_bal/credit.py",
              "scripts/analysis/models/multidag_cl/v2_bal_protocol_a.py",
              "tests/models/multidag_cl/v2_bal/test_protocol_a.py")
 ACTIONS = ("plan", "preflight", "resume-preflight", "run", "status", "resume-training", "analyze", "resume-analysis",
-           "verify", "collect", "best-online")
+           "verify", "collect", "best-online", "inherit")
 GPU_ACTIONS = ("preflight", "resume-preflight", "run", "resume-training", "best-online")
 FIX_FILES = (WHITELIST[2], WHITELIST[3], WHITELIST[4], WHITELIST[5])
+FIX02_FILES = FIX_FILES
 HISTORICAL = SimpleNamespace(original_archive=HISTORY_ORIGINAL, paired_archive=HISTORY_PAIRED, projection_dir=PROJECTION)
 
 
@@ -83,6 +92,9 @@ def arguments(argv=None):
         parser.error("prior screen evidence is only used for the extension")
     if args.action == "resume-preflight" and (args.synthetic or args.round != "screen"):
         parser.error("resume-preflight applies to the original formal screen")
+    if args.action == "inherit" and (not args.formal or args.round != "screen"
+            or (args.experiment_date, args.batch_id) != LEGACY_BATCH):
+        parser.error("inherit applies to the audited formal screen")
     if args.action not in ("plan", "resume-preflight") and (args.reuse_proof or args.reuse_proof_sha):
         parser.error("reuse proof is only used by resume-preflight")
     if args.action == "resume-preflight" and bool(args.reuse_proof) != bool(args.reuse_proof_sha):
@@ -106,7 +118,15 @@ def atomic_bytes(path, raw):
         stream.write(raw)
         stream.flush()
         os.fsync(stream.fileno())
-    part.replace(path)
+    for attempt in range(5):
+        try:
+            part.replace(path)
+            break
+        except PermissionError as exc:
+            if os.name != "nt" or getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 4:
+                raise
+            # A concurrent Windows reader can briefly hold the destination without delete sharing.
+            sleep(0.025 * (attempt + 1))
     if os.name == "posix":
         fd = os.open(str(path.parent), os.O_RDONLY)
         try:
@@ -175,7 +195,8 @@ def approval(args, batch):
     return {"task": bal.TASK, "schema": bal.SCHEMA + "_approval", "action": args.action,
             "head": args.approved_head, "plan_sha": json_identity(batch), "receipt": args.receipt,
             "journal_sha": args.journal_sha, "analysis_sha": args.analysis_sha, "limits": limits,
-            "qualification_contract": FIX, "reuse_proof_sha": args.reuse_proof_sha, **HOLD}
+            "qualification_contract": FIX if args.approved_head == FIX01_HEAD else FIX02,
+            "reuse_proof_sha": args.reuse_proof_sha, **HOLD}
 
 
 def commands(args):
@@ -186,14 +207,17 @@ def commands(args):
     entry = f"{env} python -B -m {ENTRY}"
     cmds = {"plan": f"{entry} plan {suffix} --approved-head \"$BAL_HEAD\""}
     for action in ACTIONS[1:]:
-        if (args.round == "screen" and action == "preflight") or (args.round == "extension" and action == "resume-preflight"):
+        if (args.round == "screen" and action in ("preflight", "resume-preflight")) or (
+                args.round == "extension" and action in ("resume-preflight", "inherit")):
             continue
         bound = ' --approved-head "$BAL_HEAD"'
-        if action not in ("preflight", "resume-preflight", "status"):
+        if action not in ("preflight", "resume-preflight", "status", "inherit"):
             bound += ' --receipt "$BAL_RECEIPT"'
         if action in GPU_ACTIONS:
             var = action.upper().replace("-", "_")
             bound += f' --approval-file "${var}_APPROVAL" --approval-sha "${var}_SHA"'
+        if action == "inherit":
+            bound += ' --receipt "$FIX01_RECEIPT" --approval-file "$FIX01_RUN_APPROVAL" --approval-sha "$FIX01_RUN_SHA"'
         if action == "resume-preflight" and args.reuse_proof_sha:
             bound += ' --reuse-proof "$BAL_REUSE_PROOF" --reuse-proof-sha "$BAL_REUSE_SHA"'
         if action == "best-online":
@@ -228,11 +252,12 @@ def sources(args, batch):
 
 
 def check_fix_head(head, approved):
-    if head != approved or git("rev-list", "--parents", "-n", "1", head).split() != [head, BAL_HEAD]:
-        raise ValueError("HEAD must be the independently approved direct FIX-01 child of the BAL commit")
-    changes = {tuple(row.split("\t")) for row in git("diff", "--no-renames", "--name-status", BAL_HEAD, head).splitlines()}
-    if changes != {("M", path) for path in FIX_FILES}:
-        raise ValueError("FIX-01 commit differs from the exact source whitelist")
+    parent, files = (BAL_HEAD, FIX_FILES) if head == FIX01_HEAD else (FIX01_HEAD, FIX02_FILES)
+    if head != approved or git("rev-list", "--parents", "-n", "1", head).split() != [head, parent]:
+        raise ValueError("HEAD must be FIX-01 or an independently approved direct FIX-02 child")
+    changes = {tuple(row.split("\t")) for row in git("diff", "--no-renames", "--name-status", parent, head).splitlines()}
+    if changes != {("M", path) for path in files}:
+        raise ValueError("commit differs from the exact source whitelist")
 
 
 @contextmanager
@@ -327,6 +352,85 @@ def legacy_evidence(args, batch, directory):
         if state["arms"][job["id"]] != {"training": "PENDING", "executed": 0, "targets": 0, "exit_code": None}:
             raise ValueError("original formal arm is no longer pristine")
     return state, receipts
+
+
+def inherit_fix01(args, batch, src, manifest, directory, output):
+    exact(json_identity(batch), FIX01_PLAN)
+    exact(args.receipt or "", FIX01_EVIDENCE["descriptor.json"])
+    exact(args.approval_sha or "", FIX01_EVIDENCE["run-approval.json"])
+    if args.approval_file is None:
+        raise ValueError("inheritance requires the original run approval file")
+    approval_raw = args.approval_file.read_bytes()
+    exact(digest(approval_raw), args.approval_sha)
+    old_args = copy(args)
+    old_args.action, old_args.approved_head = "run", FIX01_HEAD
+    if decode(approval_raw) != approval(old_args, batch):
+        raise ValueError("original run authorization differs")
+    previous = checked(manifest / "fix-01")
+    with lock(previous):
+        before = independent(checked(previous / "state.json"), FIX01_EVIDENCE["state.json"])
+        descriptor = independent(checked(previous / "descriptor.json"), args.receipt)
+        legacy_evidence(args, batch, manifest)
+        for doc in (before, descriptor):
+            validate_hold(doc)
+        expected = initial_state(args, batch, output, None)
+        if (descriptor["plan"] != batch or descriptor["source"]["head"] != FIX01_HEAD
+                or descriptor["qualification"]["training"] != "PASS"
+                or descriptor["qualification"]["synthetic_deployment"] != "HOLD"
+                or before["descriptor_sha"] != args.receipt or before["qualify"] != "PASS"
+                or any(before[k] != expected[k] for k in ("plan_sha", "gpu_limit", "disk_limit", "budget_paths",
+                        "archive_path", "analysis", "verification", "publication", "gpu_started", "p0_sealed", "arms"))
+                or not 0 < before["original_gpu_seconds"] <= before["gpu_seconds"] < before["gpu_limit"]):
+            raise ValueError("audited FIX-01 screen or budget differs")
+        old_source = descriptor["source"]
+        old_hashes, new_hashes = old_source["files_sha256"], src["files_sha256"]
+        changes = {p: {"fix01": old_hashes[p], "fix02": new_hashes[p]} for p in old_hashes.keys() & new_hashes.keys()
+                   if old_hashes[p] != new_hashes[p]}
+        if (old_source["frozen"] != src["frozen"] or old_hashes.keys() != new_hashes.keys()
+                or changes.keys() != set(FIX02_FILES)):
+            raise ValueError("FIX-02 loaded closure must differ only on the exact commit whitelist")
+        if [entry["job"] for entry in descriptor["arms"]] != batch["jobs"]:
+            raise ValueError("audited arm grid differs")
+        proof = {"contract": FIX02, "fix01_head": FIX01_HEAD, "fix01_sha256": FIX01_EVIDENCE,
+                 "source_changes": changes}
+        rebound = analysis.inherit_descriptor(descriptor, src, proof)
+        raw = analysis.encode(rebound)
+        next_args = copy(args)
+        next_args.action, next_args.receipt = "run", digest(raw)
+        new_approval = analysis.encode(approval(next_args, batch))
+        documents = {"descriptor.json": raw, "fix01-run-approval.json": approval_raw, "run-approval.json": new_approval}
+        state_path = directory / "state.json"
+        directory.mkdir(exist_ok=True)
+        with lock(directory):
+            for name, content in documents.items():
+                path = checked(directory / name)
+                if path.exists():
+                    exact(sha256_file(path), digest(content))
+                elif state_path.exists():
+                    raise ValueError("committed inheritance is missing evidence")
+            if state_path.exists():
+                state = read(checked(state_path))
+                validate_hold(state)
+                exact(state["descriptor_sha"], next_args.receipt)
+            else:
+                if output.exists():
+                    raise FileExistsError(output)
+                for entry in descriptor["arms"]:
+                    job_id = entry["job"]["id"]
+                    run = checked(paths(args, job_id).run_root)
+                    if (run.as_posix() != entry["path"] or run.exists()
+                            or any(checked(root / (job_id + ".journal.json")).exists()
+                                   for root in (manifest, previous, directory))):
+                        raise ValueError("existing run or journal cannot be inherited as zero updates")
+                initial = {**before, "descriptor_sha": next_args.receipt}
+                if batch_disk(before) + sum(len(b) for b in documents.values()) + len(analysis.encode(initial)) > before["disk_limit"]:
+                    raise CreditHold("inheritance would exceed the original batch disk limit")
+                for name, content in documents.items():
+                    if not (directory / name).exists():
+                        atomic_bytes(directory / name, content)
+                atomic(state_path, initial)
+    return {"descriptor_sha": next_args.receipt, "run_approval_sha": digest(new_approval),
+            "run_approval_path": (directory / "run-approval.json").as_posix(), "gpu_seconds_inherited": before["gpu_seconds"]}
 
 
 def legacy_reuse(args, directory, receipts, environment, max_length):
@@ -615,8 +719,7 @@ def run_batch(args, descriptor, directory, state):
         if json_identity(env) != json_identity(descriptor["environment"]):
             raise ValueError("live target environment differs from preflight")
         datasets, history, certificate = bal.certified_history(HISTORICAL, verify_weights=False)
-        if any(json_identity(v) != json_identity(descriptor["certificate"][k]) for k, v in certificate.items()):
-            raise ValueError("live historical assets differ from preflight")
+        bal.validate_history_certificate(certificate, descriptor["certificate"])
     attempts = args.action == "resume-training"
     active = [key for key, value in state["arms"].items()
               if value["training"] in ("RUNNING", "INTERRUPTED", "FAILED")
@@ -624,6 +727,11 @@ def run_batch(args, descriptor, directory, state):
     if (attempts and (len(active) != 1 or not args.journal_sha)
             or not attempts and (active or any(value["training"] != "PENDING" for value in state["arms"].values()))):
         raise ValueError("run needs a new batch; recovery needs one interrupted arm and its journal SHA")
+    for entry in descriptor["arms"]:
+        job_id = entry["job"]["id"]
+        record = state["arms"][job_id]
+        if record["training"] == "PENDING" and job_id not in active and checked(Path(entry["path"])).exists():
+            raise FileExistsError(entry["path"])
     for entry in descriptor["arms"]:
         job = entry["job"]
         record = state["arms"][job["id"]]
@@ -710,6 +818,7 @@ def analyze_batch(descriptor, directory, state):
     tables = {name: [] for name in analysis.COLUMNS}
     by_seed = defaultdict(dict)
     credit = defaultdict(list)
+    maps = {}
     endpoints = defaultdict(dict)
     tails = {}
     missing = [j["id"] for j in batch["jobs"] if j["id"] not in {e["job"]["id"] for e in descriptor["arms"]}]
@@ -739,18 +848,9 @@ def analyze_batch(descriptor, directory, state):
                 metric = {key: row[split][key] for key in (*analysis.FIELDS, "valid_target_count")}
                 tables["trajectory"].append({**public, "epoch": ep, "population": split,
                                               "best": ep == result["best_epoch"], **metric})
-            for step, batchrow in zip(row["steps"], entry["tape"]["train"][str(ep)]):
-                credits = step["credit"]
-                if mode == "OFF":
-                    if credits is not None:
-                        raise ValueError("OFF unexpectedly contains credit records")
-                    continue
-                if (len(credits) != len(batchrow["dialogue_ids"]) or sum(r["n"] for r in credits) != step["valid_targets"]):
-                    raise ValueError("missing or misaligned credit records")
-                for did, item in zip(batchrow["dialogue_ids"], credits):
-                    exact(item["map_sha256"], item["map_sha256"])
-                    credit[seed, mode].append((ep, item))
-                    tables["credit"].append({**public, "epoch": ep, "step": step["step"], "dialogue": did, **item})
+        for item in analysis.credit_rows(result, entry, maps):
+            credit[seed, mode].append((item["epoch"], item))
+            tables["credit"].append(item)
         tails[job["id"]] = {k: sum(row["dev"][k] for row in result["history"][-10:]) / min(10, job["epochs"])
                              for k in analysis.FIELDS}
     paired = {}
@@ -812,8 +912,7 @@ def online(args, descriptor, directory, state):
         raise ValueError("online target environment differs")
     check = lambda: budget_check(state)
     datasets, history, certificate = bal.certified_history(HISTORICAL, verify_weights=False)
-    if any(json_identity(v) != json_identity(descriptor["certificate"][k]) for k, v in certificate.items()):
-        raise ValueError("live historical assets differ from the Best descriptor")
+    bal.validate_history_certificate(certificate, descriptor["certificate"])
     receipts = {}
     for entry in descriptor["arms"]:
         job = entry["job"]
@@ -844,15 +943,14 @@ def online(args, descriptor, directory, state):
 
 
 def archive_files(descriptor, directory, state):
-    summary = independent(directory / "analysis.json", state["analysis_sha"])
+    summary_raw = checked(directory / "analysis.json").read_bytes()
+    exact(digest(summary_raw), state["analysis_sha"])
     files = {"descriptor.json": (directory / "descriptor.json").read_bytes(),
-             "state.json": analysis.encode(state)}
+             "state.json": analysis.encode(state), "analysis.json": summary_raw}
     if (directory / "best-online.json").is_file():
-        value = independent(directory / "best-online.json", state["best_sha"])
-        files["best-online.json"] = analysis.encode(value)
-        if value["scope"] == "FORMAL_BEST_DEV_ONLY":
-            summary["decision"].update(scientific=value["scientific"], deployment=value["deployment"])
-            summary["online_history"] = {seed: record["history"] for seed, record in value["seeds"].items()}
+        raw = checked(directory / "best-online.json").read_bytes()
+        exact(digest(raw), state["best_sha"])
+        files["best-online.json"] = raw
     for name in ("best-online-progress.json", "target_qualification.json"):
         evidence = directory / name
         if evidence.is_file():
@@ -866,7 +964,11 @@ def archive_files(descriptor, directory, state):
             exact(digest(raw), sha)
             archived_name = name if name == "target_qualification.json" else "legacy_" + name
             files["arms/qualification/" + archived_name] = raw
-    files["analysis.json"] = analysis.encode(summary)
+    if "inheritance" in descriptor:
+        for name in ("descriptor.json", "state.json"):
+            files["arms/qualification/fix01-" + name] = checked(directory.parent / "fix-01" / name).read_bytes()
+        for name in ("fix01-run-approval.json", "run-approval.json"):
+            files["arms/qualification/" + name] = checked(directory / name).read_bytes()
     for name in analysis.COLUMNS:
         files[f"tables/{name}.csv"] = checked(directory / (name + ".csv")).read_bytes()
     files["plot_index.json"] = analysis.encode({"trajectory": "tables/trajectory.csv", "endpoints": "tables/endpoints.csv",
@@ -889,7 +991,8 @@ def dispatch(args):
     if args.action == "plan":
         templates = {}
         for action in GPU_ACTIONS:
-            if (args.round == "screen" and action == "preflight") or (args.round == "extension" and action == "resume-preflight"):
+            if (args.round == "screen" and action in ("preflight", "resume-preflight")) or (
+                    args.round == "extension" and action == "resume-preflight"):
                 continue
             stage = copy(args)
             stage.action = action
@@ -899,7 +1002,7 @@ def dispatch(args):
             stage.reuse_proof_sha = args.reuse_proof_sha if action == "resume-preflight" else None
             templates[action] = approval(stage, batch)
         return {"plan": batch, "plan_sha": json_identity(batch), "formal_commands": commands(args),
-                "approval_templates": templates, "git_whitelist": list(FIX_FILES),
+                "approval_templates": templates, "git_whitelist": list(FIX02_FILES),
                 "archive_only": ["descriptors", "receipts", "journals", "logs", "tables", "zip"],
                 "real_permission": "SEPARATE_REVIEW_REQUIRED"}
     base = paths(args)
@@ -908,7 +1011,6 @@ def dispatch(args):
     continuing = args.formal and args.round == "screen"
     if continuing and ((args.experiment_date, args.batch_id) != LEGACY_BATCH or args.action == "preflight"):
         raise ValueError("the approved screen continues only with resume-preflight on the original date and batch")
-    directory = checked(manifest / "fix-01") if continuing else manifest
     gpu_action = args.formal and args.action in GPU_ACTIONS
     preflight_action = args.action in ("preflight", "resume-preflight")
     if gpu_action:
@@ -918,6 +1020,21 @@ def dispatch(args):
     if args.formal:
         subprocess.run([sys.executable, "-B", GUARD, "multidag"], check=True, stdout=sys.stderr)
     src = sources(args, batch)
+    fix02_screen = continuing and src["head"] != FIX01_HEAD
+    directory = checked(manifest / ("fix-02" if fix02_screen else "fix-01")) if continuing else manifest
+    if args.action == "inherit":
+        if not fix02_screen:
+            raise ValueError("inheritance requires the approved FIX-02 commit")
+        return inherit_fix01(args, batch, src, manifest, directory, output)
+    if fix02_screen:
+        if args.action == "resume-preflight":
+            raise ValueError("FIX-02 uses the audited FIX-01 qualification through inherit")
+        if not (directory / "state.json").exists():
+            if args.action != "status":
+                raise ValueError("the FIX-02 screen first needs qualification inheritance")
+            before = independent(checked(manifest / "fix-01/state.json"), FIX01_EVIDENCE["state.json"])
+            validate_hold(before)
+            return {**before, "fix_02": "INHERIT_PENDING"}
     legacy = legacy_evidence(args, batch, manifest) if args.action == "resume-preflight" else None
     if continuing and args.action == "status" and not directory.exists():
         state = independent(checked(manifest / "state.json"), LEGACY_SHA["state.json"])
@@ -1009,8 +1126,11 @@ def transaction(args, batch, src, directory, output, state, descriptor, legacy, 
             if state["analysis"] != expected:
                 raise ValueError("analysis is sealed or requires a recorded failed attempt")
             summary, tables = analyze_batch(descriptor, directory, state)
+            summary["table_sha256"] = {}
             for name, rows in tables.items():
-                checked(directory / (name + ".csv")).write_bytes(analysis.csv_bytes(rows, analysis.COLUMNS[name]))
+                raw = analysis.csv_bytes(rows, analysis.COLUMNS[name])
+                atomic_bytes(checked(directory / (name + ".csv")), raw)
+                summary["table_sha256"][name] = digest(raw)
             atomic(directory / "analysis.json", summary)
             state.update(analysis="COMPLETE", analysis_sha=sha256_file(directory / "analysis.json"))
             return {"analysis_sha": state["analysis_sha"], "decision": summary["decision"], "incomplete_arms": summary["incomplete_arms"]}
@@ -1024,12 +1144,21 @@ def transaction(args, batch, src, directory, output, state, descriptor, legacy, 
                 if summary["decision"]["scientific"] != "BEST_ONLINE_ELIGIBLE" or summary["descriptor_sha"] != args.receipt:
                     raise ValueError("the independently bound scientific result is ineligible for Best qualification")
             state["best_attempted"] = True
+            state["best_status"] = "RUNNING"
             atomic(directory / "state.json", state)
-            value = online(args, descriptor, directory, state)
-            if args.formal:
-                budget_check(state)
-            atomic(directory / "best-online.json", value)
-            state["best_sha"] = sha256_file(directory / "best-online.json")
+            try:
+                value = online(args, descriptor, directory, state)
+                if args.formal:
+                    budget_check(state)
+                value.update(descriptor_sha=args.receipt, analysis_sha=state["analysis_sha"],
+                             arm_results_sha={entry["job"]["id"]: state["arms"][entry["job"]["id"]]["result_sha"]
+                                              for entry in descriptor["arms"] if entry["job"]["mode"] == "BAL"})
+                atomic(directory / "best-online.json", value)
+                state["best_sha"] = sha256_file(directory / "best-online.json")
+            except BaseException:
+                state.update(best_status="FAILED", deployment="HOLD")
+                raise
+            state["best_status"] = "COMPLETE"
             state["deployment"] = value["deployment"]
             return {k: value[k] for k in ("scope", "deployment")}
         if args.action == "collect":
@@ -1037,8 +1166,8 @@ def transaction(args, batch, src, directory, output, state, descriptor, legacy, 
                 raise ValueError("collect requires completed analysis and an unpublished archive")
             summary = independent(checked(directory / "analysis.json"), state["analysis_sha"])
             if (args.formal and summary["decision"]["scientific"] == "BEST_ONLINE_ELIGIBLE"
-                    and not state.get("best_attempted")):
-                raise ValueError("Best-online decision is pending its separate authorization")
+                    and state.get("best_status") not in ("COMPLETE", "FAILED")):
+                raise ValueError("Best-online decision is pending its separate authorization or a recorded outcome")
             output.parent.mkdir(parents=True, exist_ok=True)
             sealed = {**state, "publication": "ARCHIVED"}
             raw = analysis.bundle(archive_files(descriptor, directory, sealed))

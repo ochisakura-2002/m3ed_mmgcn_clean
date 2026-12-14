@@ -18,7 +18,7 @@ import torch
 import yaml
 
 from datasets.iemocap.tav_full_audit_dataset import collate
-from models.multidag_cl.co_design.model import A, LAMBDA, MODES, TAU
+from models.experimental.co_design.model import A, LAMBDA, MODES, TAU
 from models.multidag_cl.deep_integrated_003.model import PRODUCT
 from scripts.analysis.models.multidag_cl.co_design import ARMS, analyze, metric_csv, performance_gate, write_tables
 from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import HOLD, validate_hold

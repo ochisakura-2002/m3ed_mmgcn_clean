@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from datasets.iemocap.tav_full_audit_dataset import collate
-from models.multidag_cl.co_design.model import (
+from models.experimental.co_design.model import (
     CoDesign, MODES, correction, dense_current, edge_values, hidden, load_deployment, pair_gate,
 )
 from models.multidag_cl.deep_integrated_003.model import DeepIntegrated003, PRODUCT

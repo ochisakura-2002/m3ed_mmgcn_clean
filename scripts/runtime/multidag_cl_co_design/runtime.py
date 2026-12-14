@@ -9,7 +9,7 @@ import torch
 from torch.nn import functional as F
 
 from datasets.iemocap.tav_full_audit_dataset import collate
-from models.multidag_cl.co_design.model import (
+from models.experimental.co_design.model import (
     LAMBDA, MODES, CoDesign, correction, dense_current, edge_values, pair_gate,
 )
 from models.multidag_cl.deep_integrated_003.model import PRODUCT

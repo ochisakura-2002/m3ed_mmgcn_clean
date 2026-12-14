@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import torch
 
-from models.multidag_cl.co_design.model import CoDesign, correction, current_view, pair_gate
+from models.experimental.co_design.model import CoDesign, correction, current_view, pair_gate
 from scripts.runtime.multidag_cl_chain04.integration import PTrack
 from scripts.runtime.multidag_cl_v2_r03.objective import deterministic_classifier
 

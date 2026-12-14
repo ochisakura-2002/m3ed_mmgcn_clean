@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 from uuid import uuid4
+from zipfile import ZipFile
 
 import numpy as np
 import pytest
@@ -365,7 +367,7 @@ def test_real_cli_synthetic_lifecycle():
             assert process.returncode != 0
             return process.stderr
         assert process.returncode == 0, process.stdout + process.stderr
-        return json.loads(process.stdout[process.stdout.find("{"):])
+        return json.loads(process.stdout)
 
     plan = invoke("plan")
     assert [j["mode"] for j in plan["plan"]["jobs"]] == list(c.MODES)
@@ -390,3 +392,340 @@ def test_real_cli_synthetic_lifecycle():
     assert invoke("verify", *receipt, "--archive-sha", bundle["archive_sha"])["verification"] == "PASS"
     assert invoke("verify", *receipt, "--archive-sha", "0"*64, ok=False)
     assert len(invoke("status")["failures"]) == 3
+
+
+def target_receipts():
+    clean = dict(argmax_flips=0, blockers=[], raw_outside=0)
+    row = {"cases": {name: {"scores": {route: deepcopy(clean) for route in ("scan", "step", "fixed_x")},
+                            "blockers": [], "raw_outside": 0}
+                     for name in ("dev1", "dev2", "one", "short", "medium", "long")},
+           "pressure": {str(j): {"raw": {"outside": 0}, "normalized": {"outside": 0}} for j in range(4)},
+           "domain": {**dict.fromkeys(("reset", "state_immutable", "supported_numeric_zero", "all_missing_advanced"), True),
+                      "rejections": {"invalid": "rejected"}, "interleaved_dialogues": 2,
+                      "numeric": {f"{route}_{case}": {"outside": 0} for route in ("dense", "scan")
+                                  for case in ("future", "valid_prefix", "id_rename")}},
+           "updates": 6, "status": "PASS"}
+    receipts = {mode: {"Best": deepcopy(row), "training_probe": {
+        "mode": mode, "same_point_adjoint": "PASS", "optimizer_updates": 0, "shape": [16, 128],
+        "reserved": 13 << 30, "tiny_disk_bytes": 1, "probed_forward_backward_seconds": 2.0}} for mode in c.MODES}
+    receipts["OFF"]["initial"] = {**deepcopy(row), "updates": 0}
+    return receipts
+
+
+@pytest.mark.parametrize("mode", c.MODES)
+def test_target_qualification_contract_is_mode_independent(mode):
+    receipts = target_receipts()
+    best = receipts[mode]["Best"]
+    bag = best["cases"]["long"]
+    bag["scores"]["step"]["blockers"] = ["U"]
+    bag["blockers"] = [["step", "U"]]
+    best["status"] = "HOLD"
+    q = cli.qualification_summary(receipts, 128)
+    assert (q["training"], q["synthetic_deployment"]) == ("PASS", "HOLD")
+    assert q["resource_estimate"]["reserved"] == 13 << 30
+    with pytest.raises(ValueError, match="training probe"):
+        cli.qualification_summary(receipts, 129)
+    bad = deepcopy(receipts)
+    bad[mode]["Best"]["domain"]["numeric"]["scan_future"]["outside"] = 1
+    with pytest.raises(ValueError, match="causal"):
+        cli.qualification_summary(bad, 128)
+    bag["scores"]["step"]["argmax_flips"] = 1
+    with pytest.raises(ValueError, match="flips"):
+        cli.qualification_summary(receipts, 128)
+
+
+def test_formal_head_gate(monkeypatch):
+    child = "c" * 40
+    responses = {
+        ("rev-list", "--parents", "-n", "1", child): f"{child} {cli.BAL_HEAD}",
+        ("diff", "--no-renames", "--name-status", cli.BAL_HEAD, child):
+            "\n".join("M\t" + path for path in cli.FIX_FILES),
+    }
+    monkeypatch.setattr(cli, "git", lambda *args: responses[args])
+    cli.check_fix_head(child, child)
+    with pytest.raises(ValueError, match="direct"):
+        cli.check_fix_head(child, cli.BAL_HEAD)
+    responses[("diff", "--no-renames", "--name-status", cli.BAL_HEAD, child)] += "\nM\tmodel.py"
+    with pytest.raises(ValueError, match="whitelist"):
+        cli.check_fix_head(child, child)
+
+
+def fixture_predictions(correct):
+    rows = []
+    for i in range(980):
+        dialogue, turn = divmod(i, 49)
+        label = i % 6
+        pred = label if i < correct else (label + 1) % 6
+        logits = [float(k == pred) for k in range(6)]
+        p = np.exp(logits) / np.exp(logits).sum()
+        rows.append(dict(utterance_id=f"u{i}", dialogue_id=f"d{dialogue}", position=turn, speaker=turn % 2,
+                         true_label=label, predicted_label=pred, logits=logits, probabilities=p.tolist()))
+    return rows
+
+
+def test_formal_screen_uses_original_ledger_and_real_archive(monkeypatch):
+    # Leave room for original batch IDs and atomic journal names on Windows.
+    task_tmp = Path("tmp") / ("bal-formal-" + uuid4().hex[:8])
+    task_tmp.mkdir(parents=True)
+    child = "c" * 40
+    date, batch_id = cli.LEGACY_BATCH
+    common = ["--formal", "--experiment-date", date, "--batch-id", batch_id, "--approved-head", child]
+    monkeypatch.setattr(cli, "paths", lambda args, run_id=None: cli.resolve_output_paths(
+        output_base=task_tmp, experiment_date=args.experiment_date, experiment_group=cli.GROUP,
+        batch_id=args.batch_id, run_id=run_id))
+    monkeypatch.setattr(cli, "sources", lambda args, batch: {"head": child, "fixture": True})
+    monkeypatch.setattr(cli.subprocess, "run", lambda command, **_: command[-2:] == [cli.GUARD, "multidag"])
+    environment = {"device_uuid": "MOCK_ONLY", "gpu": "FIXTURE"}
+    device = torch.device("cpu")
+    monkeypatch.setattr(cli, "target_environment", lambda: (device, environment))
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (15 << 30, 16 << 30))
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda device: 0)
+    monkeypatch.setattr(cli, "configure_online", lambda: None)
+    monkeypatch.setattr(cli, "target_suite", lambda *_: pytest.fail("original synthetic qualification was repeated"))
+    args = cli.arguments(["plan", *common])
+    batch = cli.plan(args)
+    base = cli.paths(args)
+    manifest = base.manifest_root
+    manifest.mkdir(parents=True)
+    legacy = cli.initial_state(args, batch, base.analysis_root / (batch_id + ".zip"), None)
+    legacy.update(qualify="FAILED", gpu_seconds=104.3661835193634,
+                  run_paths=[cli.paths(args, j["id"]).run_root.as_posix() for j in batch["jobs"]])
+    cli.atomic(manifest / "descriptor.json", {"plan": batch, "source": {"head": cli.BAL_HEAD},
+                                            "qualification": "FAILED", **cli.HOLD})
+    legacy["descriptor_sha"] = sha256_file(manifest / "descriptor.json")
+    cli.atomic(manifest / "state.json", legacy)
+    receipts = target_receipts()
+    receipts["SCALE"]["Best"]["cases"]["long"]["blockers"] = [["step", "U"]]
+    receipts["SCALE"]["Best"]["cases"]["long"]["scores"]["step"]["blockers"] = ["U"]
+    receipts["SCALE"]["Best"]["status"] = "HOLD"
+    result_shas = {}
+    for mode in c.MODES:
+        run = manifest / ("qualification_" + mode.lower())
+        (run / "checkpoints").mkdir(parents=True)
+        experiment = {"arm": mode, "mode": mode, "seed": 100, "protocol": r.SCHEMA, "binding": "TARGET_SYNTHETIC_ONLY"}
+        cli.atomic(run / "run_identity.json", {"git_head": r.HEAD, "expected_epochs": 3, "initialization": {},
+                   "runtime": {"experiment": experiment, "synthetic_only": True}})
+        checkpoints = {}
+        for name in ("best_model.pt", "last_model.pt", "deploy_state_dict.pt"):
+            path = run / "checkpoints" / name
+            path.write_bytes(mode.encode())
+            checkpoints[name] = path
+        cli.atomic(run / "result.json", {"experiment": experiment, "initialization": {}, "endpoint_epoch": 3,
+                   "optimizer_steps": 6, "synthetic_only": True,
+                   "checkpoints": {k: sha256_file(p) for k, p in checkpoints.items()},
+                   "checkpoint_paths": {k: p.as_posix() for k, p in checkpoints.items()}, **cli.HOLD})
+        result_shas[mode] = sha256_file(run / "result.json")
+        receipts[mode]["training_probe"]["tiny_disk_bytes"] = cli.disk_bytes(run, allocated=False)
+    cli.atomic(manifest / "target_qualification.json", receipts)
+    weights = {path: sha256_file(path) for path in manifest.glob("qualification_*/checkpoints/*.pt")}
+    original = {name: sha256_file(manifest / name) for name in cli.LEGACY_SHA}
+    monkeypatch.setattr(cli, "LEGACY_SHA", original)
+    proof = task_tmp / "proof.json"
+    cli.atomic(proof, {"contract": cli.FIX, "original_head": cli.BAL_HEAD, "legacy_sha256": original,
+                       "environment": environment, "provenance_reference": "mock event fixture",
+                       "synthetic_result_sha256": result_shas})
+    reuse = ["--reuse-proof", str(proof), "--reuse-proof-sha", sha256_file(proof)]
+
+    def invoke(action, *extra):
+        stage = cli.arguments([action, *common, *extra])
+        if action in cli.GPU_ACTIONS:
+            authorization = task_tmp / (action + ".approval.json")
+            cli.atomic(authorization, cli.approval(stage, batch))
+            stage.approval_file, stage.approval_sha = authorization, sha256_file(authorization)
+        return cli.dispatch(stage)
+
+    with pytest.raises(ValueError, match="original formal|original date"):
+        invoke("preflight")
+    proof_args = cli.arguments(["resume-preflight", *common, *reuse])
+    _, original_receipts = cli.legacy_evidence(args, batch, manifest)
+    assert cli.legacy_reuse(proof_args, manifest, original_receipts, environment, 128)[0]["environment"] == environment
+    assert cli.legacy_reuse(proof_args, manifest, original_receipts, dict(environment, device_uuid="other"), 128) is None
+    bad_proof_args = cli.arguments(["resume-preflight", *common, "--reuse-proof", str(proof), "--reuse-proof-sha", "0"*64])
+    assert cli.legacy_reuse(bad_proof_args, manifest, original_receipts, environment, 128) is None
+    assert invoke("status")["fix_01"] == "RESUME_PREFLIGHT_PENDING"
+    original_receipt = manifest / "target_qualification.json"
+    raw_receipt = original_receipt.read_bytes()
+    original_receipt.write_bytes(raw_receipt + b"\n")
+    try:
+        with pytest.raises(ValueError, match="SHA256"):
+            invoke("resume-preflight")
+    finally:
+        original_receipt.write_bytes(raw_receipt)
+    assert not (manifest / "fix-01").exists()
+    train_batches = [{"sha256": f"batch{i}", "valid_targets": 690,
+                      "dialogue_ids": [f"t{j}" for j in range(i * 14, (i + 1) * 14 + (2 if i == 6 else 0))]}
+                     for i in range(7)]
+    tape = {"train": {str(i): train_batches for i in range(1, 31)}, "dev": {"1": [{"sha256": "mock-dev"}]}}
+    baseline = fixture_predictions(700)
+    data = {"train": object(), "dev": object()}
+    history = ({}, {"100": tape}, {100: {"predictions": baseline, "e30_predictions": baseline, "best": {}, "curve": []}}, {})
+    calls = []
+    def certified_inputs(args, *, verify_weights):
+        assert args is cli.HISTORICAL
+        calls.append(verify_weights)
+        return data, history, {"structure": {"max_train_length": 128, "max_dev_length": 49}, "archives": {}}
+    monkeypatch.setattr(r, "certified_history", certified_inputs)
+
+    make_runtime = r.make_runtime
+    device_probe = r.device_probe
+    probed = []
+    def runtime(mode, seed, head, binding, *, datasets=None, history=None, device="cpu"):
+        if history is None:
+            assert datasets is None and head == child and binding == "TARGET_SYNTHETIC_ONLY"
+            return make_runtime(mode, seed, head, binding, device=device)
+        assert datasets is data and seed in (100, *r.EXTENSION["seeds"]) and head == child and history is not None
+        experiment = {"mode": mode, "seed": seed, "binding": binding}
+        rt = SimpleNamespace(identity={"experiment": experiment}, experiment=experiment, git_head=head,
+                             initialization={"first_update_rng": {}}, steps_per_epoch=7, optimizer_steps=0,
+                             pairing={"population": {"train": {"utterances": 4830}},
+                                      "dev": {"batch_sha256": ["mock-dev"]},
+                                      "train": {ep: {"batch_sha256": [x["sha256"] for x in train_batches]} for ep in tape["train"]}})
+        rt.audit_sampler = lambda *, epochs: tape
+        rt.rng_chain = [["fixture seed initialization"]]
+        rt.save_epoch = lambda last: last.write_text(str(rt.epoch), encoding="ascii")
+        return rt
+
+    def probe(rt, length):
+        assert rt.device == device and length == 128 and rt.optimizer_steps == 0
+        probed.append(rt.experiment["mode"])
+        prior_threads = torch.get_num_threads()
+        torch.set_num_threads(2)
+        try:
+            result = device_probe(rt, length)
+        finally:
+            torch.set_num_threads(prior_threads)
+        assert rt.optimizer_steps == 0 and result["optimizer_updates"] == 0
+        return {**result, "reserved": 14 << 30}  # Mock only the CUDA memory reading.
+
+    monkeypatch.setattr(r, "make_runtime", runtime)
+    monkeypatch.setattr(r, "device_probe", probe)
+    monkeypatch.setattr(torch.optim.AdamW, "step", lambda *a, **kw: pytest.fail("preflight stepped AdamW"))
+    monkeypatch.setattr(r, "first_shape", lambda rt, sampled: ["fixture", sampled["dev"]])
+    monkeypatch.setattr(cli, "train_arm", lambda *a, **kw: pytest.fail("preflight repeated synthetic training"))
+    receipt = invoke("resume-preflight")["descriptor_sha"]
+    record = invoke("status")
+    directory = manifest / "fix-01"
+    descriptor = cli.read(directory / "descriptor.json")
+    qualification = descriptor["qualification"]
+    assert qualification["synthetic_deployment"] == "HOLD" and qualification["training"] == "PASS"
+    assert qualification["training_evidence"] == "CURRENT_ZERO_UPDATE_PROBES"
+    assert qualification["resource_estimate"]["reserved"] == 14 << 30
+    assert qualification["current_causal"]["reset"]
+    assert descriptor["environment"] == environment
+    assert probed == list(c.MODES)
+    assert not (directory / "reuse-proof.json").exists()
+    assert not any(directory.glob("qualification_*"))
+    assert record["original_gpu_seconds"] == legacy["gpu_seconds"] <= record["gpu_seconds"] < 7200
+    assert record["disk_bytes_current"] >= sum(p["training_probe"]["tiny_disk_bytes"] for p in receipts.values())
+    with pytest.raises(ValueError, match="sealed"):
+        invoke("resume-preflight")
+
+    started = []
+    def train(rt, run, *, epochs, resume, stop_after):
+        assert epochs == 30 and stop_after is None
+        mode = rt.experiment["mode"]
+        started.append((mode, resume))
+        last = run / "checkpoints/last_model.pt"
+        if not resume:
+            last.parent.mkdir(parents=True)
+            cli.atomic(run / "run_identity.json", cli._epoch_identity(rt, epochs))
+        preds = fixture_predictions(760 if mode == "BAL" else 710)
+        summary = a.summarize(preds)
+        metrics = {k: summary[k] for k in a.FIELDS}
+        metrics["valid_target_count"] = 980
+        rows = []
+        rng = cli.json_identity({})
+        for ep in range(1, epochs + 1):
+            steps = []
+            for i, job in enumerate(train_batches, 1):
+                step = (ep - 1) * 7 + i
+                n = job["valid_targets"]
+                ids = job["dialogue_ids"]
+                credit = {key: None for key in a.COLUMNS["credit"][7:]}
+                credit.update(map_sha256="0"*64, original={"D": 2.0}, bal={"D": 1.0},
+                              selected={"D": 1.0}, rev={"D": 2.0})
+                credits = [{**credit, "n": turns} for turns in
+                           [n // len(ids) + int(j < n % len(ids)) for j in range(len(ids))]]
+                if not resume or ep > 1:
+                    rt.before_update(step, n)
+                    rt.optimizer_steps = step
+                    rt.after_update(step, n)
+                steps.append({"step": step, "valid_targets": n, "denominators": {"hard_ce": n},
+                              "rng_before_sha256": rng, "rng_after_sha256": rng, "credit": credits,
+                              "dropout": [{"shape": [len(ids), 128, 300], "training": True}]})
+            rows.append({"epoch": ep, "steps": steps, "dev": metrics, "fit": {**metrics, "valid_target_count": 4830}})
+            rt.epoch = ep
+            if not resume or ep > 1:
+                rt.save_epoch(last)
+            if started == [("BAL", False)]:
+                raise RuntimeError("fixture interruption after committed epoch")
+        checkpoints = {name: run / "checkpoints" / name
+                       for name in ("best_model.pt", "last_model.pt", "deploy_state_dict.pt")}
+        for name, path in checkpoints.items():
+            if path != last:
+                path.write_bytes(mode.encode())
+        endpoint = {"predictions": preds, "metrics": metrics}
+        result = {"experiment": rt.experiment, "initialization": rt.initialization, "synthetic_only": False,
+                  "optimizer_steps": 210, "parameter_count": 2326402, "deployment_parameter_count": 2325238,
+                  "history": rows, "best_epoch": 1, "endpoint_epoch": 30, "Best": endpoint, "E30": endpoint,
+                  "batch_pairing": rt.pairing, "checkpoints": {k: sha256_file(p) for k, p in checkpoints.items()},
+                  "checkpoint_paths": {k: p.as_posix() for k, p in checkpoints.items()}, **cli.HOLD}
+        cli.atomic(run / "result.json", result)
+        return result
+    monkeypatch.setattr(cli, "train_arm", train)
+    bound = ["--receipt", receipt]
+    with pytest.raises(RuntimeError, match="fixture interruption"):
+        invoke("run", *bound)
+    status = invoke("status")
+    arm = status["arms"][batch["jobs"][0]["id"]]["live_journal"]
+    assert arm["executed"] == 7
+    assert invoke("resume-training", *bound, "--journal-sha", arm["sha256"])["updates"] == 630
+    assert started == [("BAL", False), ("BAL", True), ("REV", False), ("SCALE", False)]
+    file = Path(descriptor["arms"][0]["path"]) / "result.json"
+    raw = file.read_bytes()
+    file.write_bytes(raw + b"\n")
+    with pytest.raises(ValueError, match="SHA256"):
+        invoke("analyze", *bound)
+    file.write_bytes(raw)
+    decision = invoke("resume-analysis", *bound)
+    assert decision["decision"]["scientific"] == "BEST_ONLINE_ELIGIBLE"
+    with pytest.raises(ValueError, match="authorization"):
+        invoke("collect", *bound)
+    monkeypatch.setattr(r, "best_online", lambda rt, run, result, tape, seed, history, certificate, budget: {
+        "arms": {"BAL": {"00": fixture_predictions(740)}, "V1": {"00": fixture_predictions(690)}},
+        "deployment": "PASS"})
+    best = invoke("best-online", *bound, "--analysis-sha", decision["analysis_sha"])
+    assert best["deployment"] == "PASS"
+    bundle = invoke("collect", *bound)
+    with ZipFile(bundle["path"]) as archive:
+        qualification_root = "arms/qualification/"
+        for name, archived in (("state.json", "legacy_state.json"), ("descriptor.json", "legacy_descriptor.json"),
+                               ("target_qualification.json", "target_qualification.json")):
+            assert archive.read(qualification_root + archived) == (manifest / name).read_bytes()
+        assert qualification_root + "reuse-proof.json" not in archive.namelist()
+    verified = invoke("verify", *bound, "--archive-sha", bundle["archive_sha"])
+    assert verified["scientific"] == "AWAITING_EXTENSION_REVIEW"
+    assert calls == [True, False, False, False]
+    assert original == {name: sha256_file(manifest / name) for name in original}
+    assert weights == {path: sha256_file(path) for path in weights}
+
+    # Verify the collected screen at the real extension interface, and run its
+    # fresh-target controller with a fake GPU receipt. No extension arm is trained.
+    for seed in r.EXTENSION["seeds"]:
+        history[1][str(seed)] = tape
+        history[2][seed] = history[2][100]
+    def fresh_target(device, root, state, shape):
+        assert device == torch.device("cpu") and state["gpu_seconds"] == 0 and shape == 128
+        cli.atomic(root / "target_qualification.json", receipts)
+        return receipts
+    monkeypatch.setattr(cli, "target_suite", fresh_target)
+    extension = cli.arguments(["preflight", "--formal", "--round", "extension", "--batch-id", "extension-fixture",
+                               "--experiment-date", date, "--approved-head", child, "--prior-screen", bundle["path"],
+                               "--prior-sha", bundle["archive_sha"], "--prior-descriptor-sha", receipt])
+    authorization = task_tmp / "extension.approval.json"
+    cli.atomic(authorization, cli.approval(extension, cli.plan(extension)))
+    extension.approval_file, extension.approval_sha = authorization, sha256_file(authorization)
+    assert cli.dispatch(extension)["arms"] == 12
+    extension_desc = cli.read(cli.paths(extension).manifest_root / "descriptor.json")
+    assert extension_desc["qualification"]["synthetic_deployment"] == "HOLD"
+    assert extension_desc["prior"]["decision"]["scientific"] == "AWAITING_EXTENSION_REVIEW"

@@ -336,6 +336,8 @@ def device_probe(runtime, length):
             objectives(out, labels, ce)[0]["objective"].backward()
             if feedback is not None and feedback.rows is None:
                 raise ValueError("B16 qualification did not visit both gradient hooks")
+            if any(p.grad is not None and not torch.isfinite(p.grad).all() for p in model.parameters()):
+                raise ValueError("B16 qualification produced a nonfinite training gradient")
         finally:
             if feedback is not None:
                 feedback.close()

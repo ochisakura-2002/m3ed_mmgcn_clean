@@ -228,9 +228,41 @@ def verify_bundle(raw, sha, descriptor_sha):
         if archive.read("SHA256SUMS") != manifest:
             raise ValueError("archive manifest differs")
     exact(digest(files["descriptor.json"]), descriptor_sha)
+    descriptor = decode(files["descriptor.json"])
+    state = decode(files["state.json"])
     summary = decode(files["analysis.json"])
-    if summary["schema"] != SCHEMA or summary["descriptor_sha"] != descriptor_sha:
-        raise ValueError("archive analysis identity differs")
+    for record in (descriptor, descriptor["plan"], summary, state):
+        validate_hold(record)
+    plan = descriptor["plan"]
+    if (summary["schema"] != SCHEMA or summary["descriptor_sha"] != descriptor_sha
+            or summary["scope"] != plan["scope"] or summary["round"] != plan["round"]
+            or summary["head"] != descriptor["source"]["head"] or state["plan_sha"] != json_identity(plan)
+            or state["descriptor_sha"] != descriptor_sha or state["publication"] != "ARCHIVED"
+            or state["analysis"] != "COMPLETE"):
+        raise ValueError("archive state, descriptor or analysis identity differs")
+    qualification = descriptor["qualification"]
+    if plan["scope"] == "FORMAL_TRAIN_DEV" and state["qualify"] == "PASS":
+        exact(digest(files["arms/qualification/target_qualification.json"]), qualification["receipt_sha"])
+        if qualification["training"] != "PASS" or qualification["synthetic_deployment"] not in ("PASS", "HOLD"):
+            raise ValueError("archive qualification contract differs")
+        legacy_sha = qualification.get("legacy_sha256", qualification.get("reuse", {}).get("legacy_sha256"))
+        if legacy_sha:
+            exact(qualification["receipt_sha"], legacy_sha["target_qualification.json"])
+            for name in ("state.json", "descriptor.json"):
+                exact(digest(files[f"arms/qualification/legacy_{name}"]), legacy_sha[name])
+        if qualification.get("reuse"):
+            proof = files["arms/qualification/reuse-proof.json"]
+            exact(digest(proof), qualification["reuse"]["proof_sha"])
+            if decode(proof) != qualification["reuse"]["proof"]:
+                raise ValueError("archive reuse proof differs")
+    if "best-online.json" in files:
+        exact(digest(files["best-online.json"]), state["best_sha"])
+        online = decode(files["best-online.json"])
+        if plan["scope"] == "FORMAL_TRAIN_DEV":
+            validate_hold(online)
+            if (online["scope"] != "FORMAL_BEST_DEV_ONLY" or online["deployment"] != summary["decision"]["deployment"]
+                    or online["scientific"] != summary["decision"]["scientific"]):
+                raise ValueError("archive Best-online decision differs")
     for table, columns in COLUMNS.items():
         table_columns(files[f"tables/{table}.csv"], columns)
     def records(table):
@@ -244,18 +276,30 @@ def verify_bundle(raw, sha, descriptor_sha):
     for row in records("trajectory"):
         if row["population"] == "dev":
             trajectory[row["seed"], row["mode"]].append(row)
+    completed = {(str(j["seed"]), j["mode"]): j for j in plan["jobs"] if state["arms"][j["id"]]["training"] == "COMPLETE"}
+    if set(trajectory) != set(completed) or set(summary["incomplete_arms"]) != {
+            j["id"] for j in plan["jobs"] if (str(j["seed"]), j["mode"]) not in completed}:
+        raise ValueError("archive trajectory differs from the completed arm grid")
+    endpoint_grid = {(seed, mode, endpoint) for seed, mode in completed for endpoint in ("Best", "E30")}
     for row in records("endpoints"):
         seed, mode, endpoint = (row[k] for k in ("seed", "mode", "endpoint"))
+        if (seed, mode, endpoint) not in endpoint_grid:
+            raise ValueError("archive contains an unexpected or repeated endpoint")
+        endpoint_grid.remove((seed, mode, endpoint))
         values = trajectory[seed, mode]
+        job = completed[seed, mode]
+        if [int(value["epoch"]) for value in values] != list(range(1, job["epochs"] + 1)):
+            raise ValueError("archive trajectory has missing or out-of-order epochs")
         selected = min(values, key=lambda v: (-float(v["weighted_f1"]), float(v["loss"]), int(v["epoch"])))
         expected = selected if endpoint == "Best" else values[-1]
         pred = predictions.pop((seed, mode, endpoint))
         metrics = summarize(pred, float(row["loss"]))
         if (row["epoch"] != expected["epoch"] or int(row["correct"]) != metrics["correct"]
                 or int(row["targets"]) != metrics["targets"] or json.loads(row["confusion"]) != metrics["confusion"]
+                or plan["scope"] == "FORMAL_TRAIN_DEV" and metrics["targets"] != 980
                 or any(not math.isclose(float(row[k]), metrics[k], abs_tol=1e-12) for k in (*FIELDS, "nll", "brier", "ece10"))):
             raise ValueError("archived endpoint fails independent selector or confusion recomputation")
-    if any(mode != "V1" for _, mode, _ in predictions):
+    if endpoint_grid or any(mode != "V1" for _, mode, _ in predictions):
         raise ValueError("predictions without a corresponding BAL validation row")
     for name in files:
         if not (name in {"descriptor.json", "analysis.json", "state.json", "best-online.json", "plot_index.json"}

@@ -1,0 +1,16 @@
+schema: merc_c004_sol_001_v1
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+arm: C004-Y11
+enabled: true
+J: 1
+P: 1
+private_weight: 0.1
+seed: 100
+epochs: 30
+updates: 210
+targets: 144900
+test: HOLD
+screen:
+  minimum_correct: 701
+  minimum_weighted_f1: 0.7109162689688828
+  ideal_correct: 706

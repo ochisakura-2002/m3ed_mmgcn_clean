@@ -1,0 +1,15 @@
+schema: merc_c005_sol_001_v1
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+arm: C005
+enabled: true
+conditional_weight: 0.5
+seed: 100
+epochs: 30
+updates: 210
+targets: 144900
+edges: 138900
+test: HOLD
+screen:
+  minimum_correct: 701
+  minimum_weighted_f1: 0.7109162689688828
+  ideal_correct: 706

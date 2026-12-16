@@ -1,0 +1,51 @@
+schema: merc_a006_a_sol_001_v1
+task: MERC-A006-SOL-001
+arm: A006-A
+role: CANDIDATE
+enabled: true
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+seed: 100
+epochs: 30
+updates: 210
+targets: 144900
+population: {train_dialogues: 100, train_targets: 4830, dev_dialogues: 20, dev_targets: 980}
+test: HOLD
+source_config: configs/multidag_cl/deep_integrated_003/seed100.yaml
+model:
+  version: signed_absolute_track_v1
+  private_widths: [96, 64, 160]
+  factors: 64
+  interaction: TA_TV_product_Q_over_sqrt2
+  track: {depth: 4, initial_residual: 0.1, feedback: false, history: strict_past_all}
+  dropout: 0.4
+  classes: [hap, sad, neu, ang, exc, fru]
+  payload: [A, V, T, q, abs_q]
+  width: 448
+  calls: 1
+  abs_gradient_at_zero: 0
+  head: [2240, 300, 300, 6]
+  mapping: {source_offsets: [0, 448], new_rows_seed: 10000601, new_head_columns: zero}
+  parameters: [2848386, 2847222]
+  endpoint: current_and_history_amplitude_algebra
+initialization: {factory: fresh_PRODUCT, shared: 100, shared_classifier_tail: 10000303, track: 10000301}
+training:
+  seed: 100
+  epochs: 30
+  steps_per_epoch: 7
+  batch_size: 16
+  optimizer: AdamW
+  learning_rate: 0.0005
+  betas: [0.9, 0.999]
+  eps: 1.0e-6
+  weight_decay: 0.0
+  foreach: false
+  gradient_clip: 5.0
+  curriculum: false
+  scheduler: null
+  dtype: float32
+  auxiliary_weights: {T: 0.1, AV: 0.1}
+objective: {name: L0, main_ce: 1.0, denominator: valid_targets, error_if_nonfinite: true}
+disabled: [amp, label_smoothing, contrastive, augmentation, early_stopping, extra_views]
+selection: [dev_weighted_f1_max, dev_hard_ce_min, earliest_epoch]
+screen: {minimum_correct: 701, minimum_weighted_f1: 0.7109162689688828, ideal_correct: 706}
+output: {root: outputs, experiment_date: null, experiment_group: merc_a006_a_sol_001}

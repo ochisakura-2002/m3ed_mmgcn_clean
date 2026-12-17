@@ -22,7 +22,9 @@ from scripts.runtime.multidag_cl_co_design.history import INPUT_SHA, load_eviden
 from scripts.runtime.multidag_cl_deep_integrated_003.spec import TRAINING, load_recipe
 from scripts.runtime.multidag_cl_fusion.original_dev_alignment import PROTOCOL, ROOT
 from scripts.runtime.multidag_cl_fusion.runtime import state_digest, training_rng_identity
+from scripts.runtime.multidag_cl_merc_a006 import evidence
 from scripts.runtime.multidag_cl_merc_a006.binding import (
+    check_scratch, closure_guard,
     bound_files, check_paths, source_evidence, verify_package, verify_receipt, verify_state,
 )
 from scripts.runtime.multidag_cl_merc_a006_b.runtime import Runtime, read_completed
@@ -43,11 +45,12 @@ from utils.output_paths import resolve_output_paths
 
 TASK = "MERC-A006-SOL-001"
 GROUP = "merc_a006_b_sol_001"
-BATCH = "a006_b_sol_001_seed100_01"
+BATCH = "a006_b_sol_001_seed100_02"
 CONFIG = ROOT / "configs/multidag_cl/merc_a006_b/seed100.yaml"
 SYNTHETIC_ROOT = "tmp/MERC-A006-SOL-001/synthetic"
 REQUIRED = (CONFIG.relative_to(ROOT).as_posix(), "models/experimental/merc_a006_b/model.py",
             "scripts/runtime/multidag_cl_merc_a006/binding.py",
+            "scripts/runtime/multidag_cl_merc_a006/evidence.py",
             "scripts/runtime/multidag_cl_merc_a006_b/runtime.py",
             "scripts/analysis/models/multidag_cl/merc_a006_b.py",
             "scripts/workflows/benchmarks/run_merc_a006_b.py")
@@ -131,26 +134,37 @@ class Screen(NativeScreen):
 
     def prepare(self, *, verify_weights=False):
         args = self.args
+        check_scratch()
         source = sources(args)
-        if args.formal:
+        check = closure_guard(CONFIG, REQUIRED, source, diagnostic=args.action in ("audit-prepare", "audit-bind"))
+        if args.formal and args.historical_evidence:
+            data, ref, live, baseline, records, _ = evidence.certify(args, source, check)
+            self.previous = records[ARM]
+            identity = ref.original["data_identity"]
+        elif args.formal:
             if not args.astra_input.is_file():
                 raise FileNotFoundError("REMOTE_REQUIRED: original Astra 003 input is absent")
             exact(sha256_file(args.astra_input), INPUT_SHA)
             data, ref, live = historical_inputs(args, verify_weights=verify_weights)
+            check(f"historical_inputs_{verify_weights}")
             baseline, recorded, maps = load_evidence(args.astra_input, native=ref.paired["references"][PRODUCT])
             if (live["projection"] != recorded["projection"]
                     or live["v1_analysis_reference_sha256"] != recorded["v1_analysis_reference_sha256"]
                     or verify_weights and live["weight_certificates"] != recorded["weight_certificates"]):
                 raise ValueError("native Train/Dev or V1 certificate differs from historical evidence")
+            check("load_evidence")
             check_archive_maps(args.paired_archive, recorded)
+            check("check_archive_maps")
             live.update(evidence_digests=maps, astra_input_sha256=INPUT_SHA)
             identity = ref.original["data_identity"]
         else:
             data = {split: SyntheticDialogues(split) for split in ("train", "dev")}
             ref, baseline, live = None, {}, {"historical_assets": "REMOTE_REQUIRED"}
             identity = {"kind": "synthetic_train_dev_only", "seed": 100}
+        check("before_Runtime")
         runtime = Runtime(data, experiment=self.experiment(source), data_identity=identity, git_head=source["head"],
                           synthetic=not args.formal, reference=ref, ledger=self.ledger)
+        check("after_Runtime")
         if bound_files(CONFIG, required=REQUIRED) != source["files_sha256"] or self.head != source["head"]:
             raise ValueError("preparation changed the bound source closure")
         return runtime, ref, live, baseline, source
@@ -188,12 +202,16 @@ class Screen(NativeScreen):
                    "wall_seconds": perf_counter() - start, "threads": torch.get_num_threads(),
                    "synthetic_only": not self.args.formal, "training_authorized": False}
         verify_receipt(receipt, identity=self.identity(), experiment=runtime.experiment, parameters=PARAMETERS)
+        if self.args.historical_evidence:
+            evidence.compare_preflight(receipt, self.previous)
         write_json_atomic(self.preflight_file, receipt)
         self.stage("PREFLIGHT_PASS", preflight_sha256=sha256_file(self.preflight_file))
 
     def bind(self):
         runtime, receipt = super().bind()
         verify_receipt(receipt, identity=self.identity(), experiment=runtime.experiment, parameters=PARAMETERS)
+        if self.args.historical_evidence:
+            evidence.compare_preflight(receipt, self.previous)
         if self.args.resume:
             last = self.run_dir / "checkpoints/last_model.pt"
             checkpoint = load_checkpoint(last, torch.device("cpu"))
@@ -270,7 +288,7 @@ class Screen(NativeScreen):
 
 def cli(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=ACTIONS)
+    parser.add_argument("action", choices=(*ACTIONS, "rebuild-history", "audit-prepare", "audit-bind"))
     scopes = parser.add_mutually_exclusive_group(required=True)
     scopes.add_argument("--formal", action="store_true")
     scopes.add_argument("--synthetic", action="store_true")
@@ -284,7 +302,12 @@ def cli(argv=None):
     parser.add_argument("--approval-sha256")
     parser.add_argument("--archive-sha256")
     parser.add_argument("--partial", action="store_true")
-    parser.add_argument("--astra-input", type=Path, help="historical MERC-ASTRA-TOPLEVEL-003_INPUT.zip")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--astra-input", type=Path, help="historical MERC-ASTRA-TOPLEVEL-003_INPUT.zip")
+    inputs.add_argument("--historical-evidence", type=Path, help="approved reconstructed R1 ZIP")
+    inputs.add_argument("--fix-input", type=Path, help="original FIX-01 input, only for rebuild-history")
+    parser.add_argument("--evidence-sha256", help="independently retained SHA256 of the approved R1")
+    parser.add_argument("--verify-weights", action="store_true", help="audit-prepare in preflight mode")
     parser.add_argument("--original-archive", type=Path, default=HISTORY_ORIGINAL)
     parser.add_argument("--paired-archive", type=Path, default=HISTORY_PAIRED)
     parser.add_argument("--projection-dir", type=Path, default=PROJECTION)
@@ -296,9 +319,26 @@ def cli(argv=None):
     if (args.epochs != 2 or args.stop_after is not None
             and (args.action != "run" or not 1 <= args.stop_after < args.epochs)):
         parser.error("invalid synthetic epoch schedule")
-    if (args.formal and args.action in ("preflight", "run", "analyze")
-            and (not re.fullmatch(r"[0-9a-f]{40}", args.approved_head or "") or args.astra_input is None)):
-        parser.error("formal preflight, run and analyze require --approved-head and --astra-input")
+    preparing = args.action in ("preflight", "run", "analyze", "audit-prepare", "audit-bind")
+    building = args.action == "rebuild-history"
+    if args.verify_weights and args.action != "audit-prepare":
+        parser.error("--verify-weights only applies to audit-prepare")
+    if building != (args.fix_input is not None) or building and not args.formal:
+        parser.error("rebuild-history requires --formal and --fix-input")
+    if args.synthetic and any(x is not None for x in (args.astra_input, args.historical_evidence, args.evidence_sha256)):
+        parser.error("synthetic runs cannot use historical input")
+    if args.historical_evidence is not None:
+        if (not re.fullmatch(r"[0-9a-f]{64}", args.evidence_sha256 or "")
+                or args.historical_evidence != evidence.R1):
+            parser.error("R1 requires the registered path and an independent --evidence-sha256")
+        check_paths(evidence.R1)
+    elif args.evidence_sha256 is not None:
+        parser.error("--evidence-sha256 requires --historical-evidence")
+    if args.formal and (building or preparing):
+        if not re.fullmatch(r"[0-9a-f]{40}", args.approved_head or ""):
+            parser.error("formal historical certification requires --approved-head")
+        if preparing and args.astra_input is None and args.historical_evidence is None:
+            parser.error("choose --astra-input or --historical-evidence")
     if args.action == "verify" and not re.fullmatch(r"[0-9a-f]{64}", args.archive_sha256 or ""):
         parser.error("verify requires the independently retained --archive-sha256")
     if args.formal and args.action not in ("plan", "status"):
@@ -306,8 +346,6 @@ def cli(argv=None):
         subprocess.run([sys.executable, "-B", str(GUARD), "multidag"], cwd=ROOT, check=True, stdout=sys.stderr)
         if sys.platform != "linux":
             parser.error("formal execution requires the authorized Ubuntu worktree")
-    if args.synthetic and args.astra_input is not None:
-        parser.error("synthetic runs cannot use historical input")
     if args.formal and args.action == "audit-source" and not args.approved_head:
         parser.error("audit-source requires --approved-head for formal evidence")
     torch.set_num_threads(24 if args.formal else 1)
@@ -325,6 +363,29 @@ def main(argv=None):
             result = job.status()
     elif args.action == "audit-source":
         result = sources(args)
+    elif args.action == "rebuild-history":
+        check_scratch()
+        check_paths(evidence.R1)
+        source = sources(args)
+        check = closure_guard(CONFIG, REQUIRED, source, diagnostic=True)
+        *_, raw = evidence.certify(args, source, check)
+        check("before_publication")
+        result = evidence.publish(raw)
+    elif args.action in ("audit-prepare", "audit-bind"):
+        with batch_lock(job.directory / ".lock", readonly=True):
+            if args.action == "audit-bind":
+                if job.status()["status"] != "PREFLIGHT_PASS" or job.run_dir.exists():
+                    raise ValueError("audit-bind requires a fresh, unused qualification")
+                runtime, receipt = job.bind()
+                source = receipt["source"]
+            else:
+                runtime, _, _, _, source = job.prepare(verify_weights=args.verify_weights)
+            if runtime.optimizer_steps or runtime.optimizer.state or source["files_sha256"] != bound_files(
+                    CONFIG, required=REQUIRED):
+                raise ValueError("read-only audit changed optimizer or source closure")
+            result = {**job.identity(), "action": args.action, "verify_weights_argument": args.verify_weights,
+                      "source_sha256": json_identity(source), "initialization": json_identity(runtime.initialization),
+                      "optimizer_updates": 0, "training_authorized": False}
     else:
         job.directory.mkdir(parents=True, exist_ok=True)
         with batch_lock(job.directory / ".lock"):

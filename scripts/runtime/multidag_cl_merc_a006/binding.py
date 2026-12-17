@@ -1,10 +1,13 @@
 """Stateless integrity checks for native A006 evidence. No arm imports or training state."""
 
 import hashlib
+import json
 from math import isclose, isfinite
 import os
 from pathlib import Path
 import subprocess
+import sys
+import tempfile
 from zipfile import ZipFile
 
 import torch
@@ -210,6 +213,75 @@ def bound_files(config, *, required):
     return files
 
 
+def check_scratch():
+    # No cache relocation or path exclusion. Fail before any lazy optimizer imports.
+    for key in ("TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME"):
+        if os.environ.get(key) and Path(os.environ[key]).resolve().is_relative_to(ROOT):
+            raise ValueError(f"{key} resolves inside the bound repository")
+    if Path(tempfile.gettempdir()).resolve().is_relative_to(ROOT):
+        raise ValueError("Python temporary directory resolves inside the bound repository")
+
+
+def closure_guard(config, required, source, *, diagnostic=False):
+    """Record actual loaded module names at both ends. Never filter the native file set."""
+    expected = source["files_sha256"]
+    temp = Path(tempfile.gettempdir()).resolve()
+
+    def modules():
+        local, scratch = {}, {}
+        for name, mod in tuple(sys.modules.items()):
+            file = getattr(mod, "__file__", None)
+            if not file or not file.endswith(".py") or not Path(file).is_absolute():
+                continue
+            path = Path(file).resolve()
+            if path.is_relative_to(ROOT):
+                local.setdefault(path.relative_to(ROOT).as_posix(), []).append(name)
+            if path.is_relative_to(temp) and path.is_file():
+                scratch[name] = [str(path), sha256_file(path)]
+        return local, scratch
+
+    initial, _ = modules()
+
+    def check(stage):
+        current = source_hashes(ROOT, (config, NATIVE_CONFIG, ROOT / MANIFEST, GUARD, FOLDS))
+        if diagnostic or current != expected:
+            loaded, scratch = modules()
+            diff = {k: {"before": expected.get(k), "after": current.get(k),
+                        "modules_before": initial.get(k, []), "modules_after": loaded.get(k, [])}
+                    for k in sorted(expected.keys() | current.keys()) if expected.get(k) != current.get(k)}
+            record = {"stage": stage, "files": len(current), "identity": json_identity(current),
+                      "delta": diff, "temporary_modules": scratch}
+            if stage == "sources":
+                record.update(modules=initial, files_sha256=expected, temp=str(temp),
+                              threads=torch.get_num_threads(), torch=torch.__version__,
+                              environment={k: os.getenv(k) for k in (
+                                  "TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME", "CUDA_VISIBLE_DEVICES",
+                                  "CUBLAS_WORKSPACE_CONFIG", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
+                                  "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")})
+            print(json.dumps(record, sort_keys=True), file=sys.stderr, flush=True)
+            if diff:
+                raise ValueError(f"preparation changed the bound source closure at {stage}: {sorted(diff)}")
+    if diagnostic:
+        check("sources")
+    return check
+
+
+def cpu_candidate(formal, head):
+    """Explicit Windows synthetic snapshot only. No Git writes, no dirty wildcard."""
+    pin = os.environ.get("MERC_A006_CPU_SNAPSHOT_SHA256")
+    if pin is None:
+        return {}
+    if formal or os.name != "nt" or head != "91ca6c503a89762d80287b6f96f0edbaf18572a8":
+        raise ValueError("CPU candidate snapshot forbidden for this source or scope")
+    names = ("scripts/runtime/multidag_cl_merc_a006/binding.py",
+             "scripts/runtime/multidag_cl_merc_a006/evidence.py",
+             "scripts/workflows/benchmarks/run_merc_a006_a.py",
+             "scripts/workflows/benchmarks/run_merc_a006_b.py")
+    candidate = {name: sha256_file(ROOT / name) for name in names}
+    exact(json_identity(candidate), pin)
+    return candidate
+
+
 def source_evidence(config, *, required, formal, approved_head):
     head = git("rev-parse", "HEAD")
     if approved_head is not None and approved_head != head:
@@ -227,7 +299,10 @@ def source_evidence(config, *, required, formal, approved_head):
     if formal and (set(git("ls-files", "--", *paths).splitlines()) != set(files)
                    or git("diff", "--name-only", "HEAD", "--", *paths)):
         raise ValueError("formal closure must be tracked and match HEAD")
-    converted = []
+    candidate = cpu_candidate(formal, head)
+    converted, modified = [], []
+    for name in candidate.keys() & files.keys():
+        exact(files[name], candidate[name])
     for name, oid in blobs.items():
         raw = (ROOT / name).read_bytes()
         if digest(raw) != files[name]:
@@ -235,12 +310,16 @@ def source_evidence(config, *, required, formal, approved_head):
         def blob(data):
             return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
         if blob(raw) != oid:
+            if name in candidate and name in required:
+                modified.append(name)
+                continue
             if formal or os.name != "nt" or blob(raw.replace(b"\r\n", b"\n")) != oid:
                 raise ValueError(f"source bytes differ from HEAD: {name}")
             converted.append(name)
     return {"head": head, "tree": git("rev-parse", "HEAD^{tree}"), "files_sha256": files,
             "tracked_closure_required": formal, "windows_crlf_only": sorted(converted),
-            "uncommitted_sources": sorted(set(files) - set(blobs)), "frozen_f0": verify_frozen_source(),
+            **({"cpu_snapshot_sha256": json_identity(candidate)} if candidate else {}),
+            "uncommitted_sources": sorted((set(files) - set(blobs)) | set(modified)), "frozen_f0": verify_frozen_source(),
             "historical_inventory": freeze(synthetic=not formal)}
 
 

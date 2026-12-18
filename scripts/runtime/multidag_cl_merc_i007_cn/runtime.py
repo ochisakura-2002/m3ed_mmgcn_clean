@@ -18,7 +18,7 @@ from scripts.runtime.multidag_cl_deep_integrated_003.runtime import (
 from scripts.runtime.multidag_cl_e1.runtime import _epoch_identity, _state_identity
 from scripts.runtime.multidag_cl_fusion.runtime import FusionAuditRuntime, training_rng_identity
 from scripts.runtime.multidag_cl_merc_a006.binding import (
-    snapshot_digest, verify_adam, verify_completed, verify_endpoints, verify_parameter_binding,
+    snapshot_digest, verify_adam, verify_completed, verify_endpoints,
 )
 from scripts.runtime.multidag_cl_merc_c004.runtime import Runtime as NativeUpdate
 from scripts.runtime.multidag_cl_merc_i007.binding import (
@@ -38,6 +38,54 @@ KEY = "cn"
 IS_CONTROL = ARM.startswith("V1-")
 PARAMETERS = (1876812, 1875936)
 V1_SHA = "7c2bb07cebcc4e4425fabb83ad3921f8f863f1b75350cb2b218b66dec5a25c59"
+GRU_PARAMETERS = {"gru.weight_ih_l0", "gru.weight_hh_l0", "gru.bias_ih_l0", "gru.bias_hh_l0"}
+
+
+def _storage_bounds(parameter):
+    storage = parameter.untyped_storage()
+    start = storage.data_ptr()
+    return start, start + storage.nbytes()
+
+
+def _overlap(intervals):
+    ordered = sorted(intervals)
+    return any(end > next_start for (_, end), (next_start, _) in zip(ordered, ordered[1:]))
+
+
+def verify_cn_parameter_binding(named, groups, *, device, native=()):
+    """Require unique ordered Parameters and permit only disjoint cuDNN GRU packing."""
+    ids = [id(parameter) for _, parameter in named]
+    if (not ids or len(set(ids)) != len(ids) or len({name for name, _ in named}) != len(ids)
+            or len(groups) != 1 or [id(parameter) for parameter in groups[0]["params"]] != ids):
+        raise ValueError("C-N optimizer registration differs from unique ordered named parameters")
+
+    occupied = []
+    allocations = {}
+    for name, parameter in named:
+        if (not isinstance(parameter, torch.nn.Parameter) or not parameter.requires_grad
+                or parameter.device != device or parameter.dtype != torch.float32
+                or parameter.layout != torch.strided or not parameter.is_contiguous()):
+            raise ValueError(f"C-N optimizer parameter is not contiguous trainable FP32 on {device}: {name}")
+        base, limit = _storage_bounds(parameter)
+        start = parameter.data_ptr()
+        element_size = parameter.element_size()
+        offset = parameter.storage_offset()
+        end = start + parameter.numel() * element_size
+        if (base <= 0 or offset < 0 or start != base + offset * element_size
+                or not base <= start < end <= limit):
+            raise ValueError(f"C-N optimizer parameter has invalid storage bounds: {name}")
+        occupied.append((start, end))
+        allocations.setdefault((base, limit), set()).add(name)
+
+    if _overlap(occupied):
+        raise ValueError("C-N optimizer parameter byte intervals overlap")
+    if _overlap(allocations) or any(len(names) > 1 and names != GRU_PARAMETERS for names in allocations.values()):
+        raise ValueError("C-N optimizer has unexpected shared parameter storage")
+    for parameter in native:
+        if parameter.device == device:
+            base, limit = _storage_bounds(parameter)
+            if any(max(base, start) < min(limit, end) for start, end in allocations):
+                raise ValueError("C-N optimizer parameter storage overlaps the native model")
 
 
 class Runtime(NativeUpdate):
@@ -66,8 +114,8 @@ class Runtime(NativeUpdate):
             self.model.parameters(), lr=train["learning_rate"], betas=tuple(train["betas"]),
             eps=train["eps"], weight_decay=train["weight_decay"], foreach=False, fused=False,
         )
-        verify_parameter_binding(self._named(), self.optimizer.param_groups, device=self.device,
-                                 native=native.parameters())
+        verify_cn_parameter_binding(self._named(), self.optimizer.param_groups, device=self.device,
+                                    native=native.parameters())
         del native
         named = self._named()
         self._groups = deepcopy(self.optimizer.state_dict()["param_groups"])
@@ -130,7 +178,7 @@ class Runtime(NativeUpdate):
 
     def check_optimizer(self):
         named = self._named()
-        verify_parameter_binding(named, self.optimizer.param_groups, device=self.device)
+        verify_cn_parameter_binding(named, self.optimizer.param_groups, device=self.device)
         verify_adam(named, self.optimizer.state_dict(),
                     expected_groups=optimizer_groups(self._groups, ARM, self.optimizer_steps),
                     steps=self.optimizer_steps, device=self.device)

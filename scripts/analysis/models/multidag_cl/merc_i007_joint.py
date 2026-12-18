@@ -22,7 +22,9 @@ MATCH = {"P-R": "V1-R", "A-N": "V1-N", "B-N": "V1-N", "C-N": "V1-N"}
 V1_SEEDS = ("42", "100", "2024", "2026", "3407")
 HISTORY_MODELS = ("R01-R", "R02-CS", "R03", "R03-BCE", "R04", "R05", "AHR", "BAL", "AB",
                   "C004", "C005", "A006-A", "A006-B")
-COHORT = "I007-S100-B01"
+COHORT = "I007-S100-B02"
+I007_HEAD = "365eac30abe915515bae52b5a83978c540a88cf6"
+I007_TREE = "c6940ae559ecb498778323368238cd6d72f0559f"
 TASK = "MERC-ASTRA-007-INTEGRATION"
 HOLD = {"test_policy": "HOLD", **dict.fromkeys(("test_loader_built", "test_labels_inspected",
         "test_forward_count", "test_evaluation_count", "test_checkpoint_selection_count"), 0)}
@@ -112,7 +114,7 @@ def identity(record, row, date, *, check_hold=True):
     expected = {"task": TASK, "arm": row["arm"], "scope": "formal", "batch_id": row["batch_id"],
                 "experiment_date": date}
     if check_hold:
-        expected.update(HOLD)
+        expected.update(HOLD, cohort_id=COHORT, head=row["head"])
     for key, value in expected.items():
         if type(record.get(key)) is not type(value) or record[key] != value:
             raise ValueError(f"{row['arm']} has inconsistent {key}")
@@ -431,7 +433,10 @@ def ready(root, row, date):
         raise ValueError("internal/external preflight differs")
     preflight = unique_json(preflight_raw)
     identity(preflight, row, date)
-    if (preflight["source"]["head"] != row["head"] or preflight["status"] != "PASS"
+    source = preflight["source"]
+    if (source["head"] != row["head"] or source["tree"] != preflight["tree"]
+            or source.get("revision") != "I007-FIX01" or source.get("revision_base_head") != I007_HEAD
+            or source.get("revision_base_tree") != I007_TREE or preflight["status"] != "PASS"
             or preflight["optimizer_updates"] != 0 or preflight["training_authorized"] is not False):
         raise ValueError("historical qualification is not from the indexed arm/head")
     if "failure" in records and bundle.get("failure.json") != read_receipt(root, records["failure"]):
@@ -709,7 +714,7 @@ def summarize(root, index_record, date):
         batch = f"{COHORT}__{arm}"
         if (set(row) - {"historical_index"} != expected_fields or row["run_id"] != batch or row["batch_id"] != batch
                 or not set(row["evidence"]) <= RECEIPTS or not isinstance(row["reason"], str)
-                or not re.fullmatch(r"[0-9a-f]{40}", row["head"])):
+                or not re.fullmatch(r"[0-9a-f]{40}", row["head"]) or row["head"] == I007_HEAD):
             raise ValueError("foreign index row identity or evidence key")
         for evidence in row["evidence"].values():
             if evidence["path"] in paths:

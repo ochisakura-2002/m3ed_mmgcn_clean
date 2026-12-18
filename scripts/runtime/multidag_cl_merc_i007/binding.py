@@ -28,7 +28,7 @@ from scripts.runtime.multidag_cl_ta_v0.formal import json_identity, sha256_file
 from scripts.runtime.multidag_cl_tav_full_audit_v1.runtime import DIMS, SyntheticDialogues
 from scripts.runtime.multidag_cl_v2_ahr.reference import MANIFEST, decode, digest, exact, freeze
 from scripts.workflows.benchmarks.run_merc_c004 import (
-    CHARTS, CHECKPOINTS, FOLDS, GUARD, RECORDS, RUN_RECORDS, TABLES, git,
+    CHARTS, CHECKPOINTS, FOLDS, GUARD, RECORDS, RUN_RECORDS, TABLES,
 )
 from scripts.workflows.benchmarks.run_merc_c005 import validate_approval
 
@@ -37,6 +37,11 @@ from .recipe import close, coefficients, overflow_fields, recipe, verify_step
 
 PARENT = "fb53167d572db256ccdc3dd26cbf811a681fb1f0"
 PARENT_TREE = "af361db6249f2e5e2ef623f4e9dbed83f6e5dc89"
+I007_HEAD = "365eac30abe915515bae52b5a83978c540a88cf6"
+I007_TREE = "c6940ae559ecb498778323368238cd6d72f0559f"
+FIX01_COHORT = "I007-S100-B02"
+FIX01_REVISION = "I007-FIX01"
+FIX01_LOCAL_REVISION = "I007-FIX01-LOCAL"
 R1_SHA = "7aa43642c02badf227a2c3a5698e94658fb34be0f7878a758eb495e22a4c3751"
 R1_GENERATOR_SHA = "7d06a763e67dca833116273ee7af0d790184fb8f6e7b5efbfb445a937346aede"
 TAPE_SHA = "06ae2513a530d48bd94f5bd55bf17a1ebfaa979bac604bb5fec0b8be6b9039d8"
@@ -66,6 +71,21 @@ def whitelist():
     }
 
 
+def fix01_whitelist():
+    paths = {
+        "scripts/runtime/multidag_cl_merc_i007/binding.py",
+        "scripts/runtime/multidag_cl_merc_i007_cn/runtime.py",
+        "scripts/analysis/models/multidag_cl/merc_i007_joint.py",
+        "tests/models/multidag_cl/merc_i007/test_isolation.py",
+        "tests/models/multidag_cl/merc_i007/test_joint.py",
+        "tests/models/multidag_cl/merc_i007_cn/test_i007_cn.py",
+    }
+    for key in ("v1r", "v1n", "v1ls", "pr", "an", "bn", "cn"):
+        paths.add(f"configs/multidag_cl/merc_i007_{key}/seed100.yaml")
+        paths.add(f"scripts/workflows/benchmarks/run_merc_i007_{key}.py")
+    return paths
+
+
 def bound_files(config, *, required):
     files = source_hashes(ROOT, (config, NATIVE_CONFIG, ROOT / MANIFEST, GUARD, FOLDS))
     if {path for path in files if "merc_i007" in path} != set(required) or set(required) - whitelist():
@@ -77,28 +97,68 @@ def blob_sha(raw):
     return hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest()
 
 
-def source_evidence(config, *, required, formal, approved_head):
-    head, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
-    if approved_head is not None and head != approved_head:
-        raise ValueError("I007 approved HEAD differs")
-    if any(name in os.environ for name in ("MERC_A006_CPU_SNAPSHOT_SHA256",)):
+def _source_git(*args):
+    return subprocess.check_output(["git", "--no-optional-locks", "--no-replace-objects", *args], cwd=ROOT)
+
+
+def _confirm_commit(commit, tree, *, parent=None):
+    headers = _source_git("cat-file", "commit", commit).split(b"\n\n", 1)[0].splitlines()
+    expected_tree = [f"tree {tree}".encode("ascii")]
+    if [line for line in headers if line.startswith(b"tree ")] != expected_tree:
+        raise ValueError("I007 commit tree differs from the required identity")
+    if parent is not None:
+        expected_parent = [f"parent {parent}".encode("ascii")]
+        if [line for line in headers if line.startswith(b"parent ")] != expected_parent:
+            raise ValueError("I007 requires the exact sole parent")
+
+
+def _require_delta(base, head, expected, *, status):
+    fields = _source_git("diff-tree", "--raw", "--no-abbrev", "--no-renames", "--no-commit-id",
+                         "-r", "-z", base, head).split(b"\0")[:-1]
+    paths = [path.decode("utf-8") for path in fields[1::2]]
+    if len(fields) != 2 * len(expected) or set(paths) != expected:
+        raise ValueError("I007 commit differs from the exact changed-path whitelist")
+    for header in fields[::2]:
+        old_mode, new_mode, old_blob, new_blob, change = header[1:].split()
+        if (change != status or new_mode not in (b"100644", b"100755") or old_blob == new_blob
+                or old_mode != (new_mode if status == b"M" else b"000000")):
+            raise ValueError("I007 commit has a foreign change type, empty modification or mode change")
+
+
+def verify_revision(head, tree, *, formal, approved_head):
+    """Verify the live Git identity before any I007 FIX01 qualification."""
+    live = _source_git("rev-parse", "HEAD", "HEAD^{tree}").decode("ascii").splitlines()
+    if live != [head, tree]:
+        raise ValueError("I007 checked HEAD/tree differ from the actual worktree")
+    if os.environ.get("MERC_A006_CPU_SNAPSHOT_SHA256") is not None:
         raise ValueError("Obsolete CPU source override")
+    if _source_git("diff", "--cached", "--name-only", "-z", "HEAD", "--"):
+        raise ValueError("I007 requires an empty staged diff")
+    _confirm_commit(PARENT, PARENT_TREE)
+    _confirm_commit(I007_HEAD, I007_TREE, parent=PARENT)
+    _require_delta(PARENT, I007_HEAD, whitelist(), status=b"A")
     if formal:
-        ancestry = git("rev-list", "--parents", "-n", "1", head).split()
-        changes = subprocess.check_output(
-            ["git", "diff-tree", "--no-renames", "--no-commit-id", "-r", "--name-status", "-z", PARENT, head],
-            cwd=ROOT,
-        ).decode().split("\0")[:-1]
-        if (approved_head is None or ancestry != [head, PARENT]
-                or set(zip(changes[::2], changes[1::2])) != {("A", path) for path in whitelist()}
-                or git("diff", "--cached", "--name-only")):
-            raise ValueError("Formal I007 requires the reviewed sole-parent append-only tree and empty index")
-    elif (head, tree) != (PARENT, PARENT_TREE):
-        raise ValueError("Local I007 implementation must bind the frozen parent")
+        if (approved_head != head or head == I007_HEAD or len(head) != 40
+                or any(character not in "0123456789abcdef" for character in head)):
+            raise ValueError("I007 B02 requires the exact approved FIX01 HEAD")
+        _confirm_commit(head, tree, parent=I007_HEAD)
+        _require_delta(I007_HEAD, head, fix01_whitelist(), status=b"M")
+        index_flags = _source_git("ls-files", "-v", "-z").split(b"\0")[:-1]
+        if (any(not row.startswith(b"H ") for row in index_flags)
+                or _source_git("diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD", "--")):
+            raise ValueError("Formal I007 FIX01 requires a clean tracked worktree and ordinary index entries")
+    elif (head, tree) != (I007_HEAD, I007_TREE) or approved_head is not None:
+        raise ValueError("Local I007 FIX01 must bind the exact original I007 commit and tree")
+    return {"revision": FIX01_REVISION if formal else FIX01_LOCAL_REVISION,
+            "revision_base_head": I007_HEAD, "revision_base_tree": I007_TREE}
+
+
+def source_evidence(config, *, required, formal, approved_head):
+    head, tree = _source_git("rev-parse", "HEAD", "HEAD^{tree}").decode("ascii").splitlines()
+    revision = verify_revision(head, tree, formal=formal, approved_head=approved_head)
     files = bound_files(config, required=required)
-    entries = subprocess.check_output(
-        ["git", "--no-optional-locks", "ls-tree", "-rz", head, "--", *sorted(files)], cwd=ROOT,
-    ).split(b"\0")
+    protected = sorted(set(files) | whitelist())
+    entries = _source_git("ls-tree", "-rz", head, "--", *protected).split(b"\0")
     blobs = {}
     for entry in filter(None, entries):
         header, name = entry.split(b"\t", 1)
@@ -106,24 +166,34 @@ def source_evidence(config, *, required, formal, approved_head):
         if kind != b"blob" or mode not in (b"100644", b"100755"):
             raise ValueError("Source entry is not a regular Git blob")
         blobs[name.decode()] = blob.decode()
-    untracked = set(files) - set(blobs)
-    if untracked - (set() if formal else set(required)):
-        raise ValueError("Untracked dependency outside the arm")
-    if formal and (set(git("ls-files", "--", *files).splitlines()) != set(files)
-                   or git("diff", "--name-only", "HEAD", "--", *files)):
-        raise ValueError("Formal I007 source differs from Git")
+    tracked = _source_git("ls-files", "-z", "--", *protected).decode("utf-8").split("\0")[:-1]
+    if set(protected) != set(blobs) or set(protected) != set(tracked) or len(tracked) != len(protected):
+        raise ValueError("I007 source and original inventory must be tracked in Git")
     converted = []
-    for name, recorded in files.items():
-        raw = (ROOT / name).read_bytes()
-        exact(digest(raw), recorded)
-        if name in blobs and blob_sha(raw) != blobs[name]:
-            if formal or os.name != "nt" or blob_sha(raw.replace(b"\r\n", b"\n")) != blobs[name]:
-                raise ValueError(f"I007 protected source differs from HEAD: {name}")
+    local_changes = []
+    file_blobs = {}
+    editable = set() if formal else fix01_whitelist()
+    for name in protected:
+        path = ROOT / name
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"I007 protected source is not a regular file: {name}")
+        raw = path.read_bytes()
+        actual_blob = blob_sha(raw)
+        if name in files:
+            exact(digest(raw), files[name])
+            file_blobs[name] = actual_blob
+        if actual_blob == blobs[name]:
+            continue
+        if not formal and os.name == "nt" and blob_sha(raw.replace(b"\r\n", b"\n")) == blobs[name]:
             converted.append(name)
+        elif name in editable:
+            local_changes.append(name)
+        else:
+            raise ValueError(f"I007 protected source differs from HEAD: {name}")
     return {
         "head": head, "tree": tree, "parent_head": PARENT, "parent_tree": PARENT_TREE,
-        "files_sha256": files, "files_git_blob": {n: blob_sha((ROOT / n).read_bytes()) for n in files},
-        "uncommitted_sources": sorted(untracked), "windows_crlf_only": sorted(converted),
+        **revision, "files_sha256": files, "files_git_blob": file_blobs,
+        "local_modified_sources": local_changes, "uncommitted_sources": [], "windows_crlf_only": converted,
         "tracked_closure_required": formal, "frozen_f0": verify_frozen_source(),
         "historical_inventory": freeze(synthetic=not formal),
     }
@@ -509,7 +579,11 @@ def verify_receipt(receipt, *, identity, experiment, parameters):
     probes = receipt["probes"]
     expected_counts = sum(len(batch) for batch in tape["train"].values())
     chain = receipt["rng_chain"]
-    if (source["head"] != identity["head"] or source["tree"] != identity["tree"]
+    if (identity["cohort_id"] != FIX01_COHORT
+            or source["revision"] != (FIX01_LOCAL_REVISION if synthetic else FIX01_REVISION)
+            or source["revision_base_head"] != I007_HEAD or source["revision_base_tree"] != I007_TREE
+            or (source["head"] == I007_HEAD) is not synthetic
+            or source["head"] != identity["head"] or source["tree"] != identity["tree"]
             or source["parent_head"] != PARENT or source["parent_tree"] != PARENT_TREE
             or json_identity(source) != experiment["source_sha256"] or receipt["configuration"] != experiment
             or receipt["status"] != "PASS" or type(receipt["optimizer_updates"]) is not int
@@ -547,7 +621,7 @@ def verify_receipt(receipt, *, identity, experiment, parameters):
         raise ValueError("I007 non-C probe has C-N GRU coverage")
     if not synthetic:
         if (not source["historical_inventory"]["raw_pass"] or not source["tracked_closure_required"]
-                or source["uncommitted_sources"] or source["windows_crlf_only"]):
+                or source["local_modified_sources"] or source["uncommitted_sources"] or source["windows_crlf_only"]):
             raise ValueError("I007 formal source qualification is incomplete")
         exact(receipt["tape_sha256"], TAPE_SHA)
         exact(json_identity(tape["train"]), TRAIN_TAPE_SHA)

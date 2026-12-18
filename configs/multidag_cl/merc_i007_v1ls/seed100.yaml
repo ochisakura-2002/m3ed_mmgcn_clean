@@ -4,7 +4,7 @@ enabled: true
 protocol: ORIGINAL_CT_MULTIDAG_DEV
 protocol_b: DEFERRED
 test: HOLD
-cohort_id: I007-S100-B01
+cohort_id: I007-S100-B02
 arm: V1-LS
 seed: 100
 direct_control: V1-L0

@@ -26,9 +26,9 @@ from scripts.runtime.multidag_cl_fusion.runtime import state_digest, training_rn
 from scripts.runtime.multidag_cl_merc_a006.binding import check_paths, check_scratch
 from scripts.runtime.multidag_cl_merc_a006.evidence import R1
 from scripts.runtime.multidag_cl_merc_i007.binding import (
-    bound_files, c_same_slot_coverage, certify, closure_guard, probe_rng_signature, source_evidence,
+    FIX01_COHORT, bound_files, c_same_slot_coverage, certify, closure_guard, probe_rng_signature, source_evidence,
     synthetic_data, validate_tape,
-    verify_package, verify_receipt, verify_state,
+    verify_package, verify_receipt, verify_revision, verify_state,
 )
 from scripts.runtime.multidag_cl_merc_i007_cn.runtime import Runtime, read_completed
 from scripts.runtime.multidag_cl_e1.runtime import train_arm
@@ -46,12 +46,12 @@ from utils.output_paths import resolve_output_paths, validate_experiment_date
 
 TASK = "MERC-ASTRA-007-INTEGRATION"
 GROUP = "I007"
-COHORT = "I007-S100-B01"
+COHORT = FIX01_COHORT
 ARM = "C-N"
 KEY = "cn"
 BATCH = f"{COHORT}__{ARM}"
 CONFIG = ROOT / "configs/multidag_cl/merc_i007_cn/seed100.yaml"
-CONFIG_SHA = "79efdd62855ee977c78a0647f9c6a8691e9b0de367b7762a8230e4a8217e6042"
+CONFIG_SHA = "f453fe9994dbfd191576cd64022fe27c58831ad2eff1a217757a0c5c2d251456"
 PARAMETERS = (1876812, 1875936)
 R1_SHA = "7aa43642c02badf227a2c3a5698e94658fb34be0f7878a758eb495e22a4c3751"
 SYNTHETIC_ROOT = "tmp/I007/synthetic"
@@ -74,7 +74,8 @@ def configuration():
     raw = CONFIG.read_bytes()
     exact(digest(raw), CONFIG_SHA)
     data = yaml.safe_load(raw)
-    expected = {"schema": f"merc_i007_{KEY}_v1", "task": TASK, "arm": ARM, "seed": 100, "enabled": True}
+    expected = {"schema": f"merc_i007_{KEY}_v1", "task": TASK, "arm": ARM, "seed": 100,
+                "enabled": True, "cohort_id": COHORT}
     if not isinstance(data, dict) or any(type(data.get(k)) is not type(v) or data[k] != v for k, v in expected.items()):
         raise ValueError("I007 configuration differs from the frozen arm identity")
     if data["model"]["parameters"] != list(PARAMETERS):
@@ -111,6 +112,8 @@ class Screen(NativeScreen):
         self.head, self.tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
         if args.approved_head is not None and self.head != args.approved_head:
             raise ValueError("approved HEAD differs from the actual worktree")
+        if args.formal:
+            verify_revision(self.head, self.tree, formal=True, approved_head=args.approved_head)
         self.check_paths()
 
     def check_paths(self):

@@ -11,7 +11,13 @@ from torch.nn import functional as F
 from models.common.causal_graph.graph_builders import build_causal_utterance_adjacency
 from models.experimental.merc_i007_cn.model import AUXILIARY, Model, prior_gru, sphere, strict_tracks
 from models.multidag_cl.paper_reimplementation.graph import SpeakerRelationBuilder
+from scripts.runtime.multidag_cl_merc_a006.binding import verify_parameter_binding
 from scripts.runtime.multidag_cl_merc_i007.recipe import objective
+from scripts.runtime.multidag_cl_merc_i007_cn.runtime import verify_cn_parameter_binding
+
+
+CPU = torch.device("cpu")
+GRU_NAMES = ("gru.weight_ih_l0", "gru.weight_hh_l0", "gru.bias_ih_l0", "gru.bias_hh_l0")
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -20,6 +26,97 @@ def one_thread():
     torch.set_num_threads(1)
     yield
     torch.set_num_threads(old)
+
+
+def _packed_gru():
+    backing = torch.arange(10, dtype=torch.float32)
+    named = [(name, nn.Parameter(backing[2 * index:2 * index + 2])) for index, name in enumerate(GRU_NAMES)]
+    return backing, named
+
+
+def _groups(named):
+    return [{"params": [parameter for _, parameter in named]}]
+
+
+def test_binding_accepts_only_complete_disjoint_gru_pack():
+    _, named = _packed_gru()
+    optimizer = torch.optim.AdamW(parameter for _, parameter in named)
+    with pytest.raises(ValueError, match="missing, repeated, borrowed or invalid optimizer parameter"):
+        verify_parameter_binding(named[:2], _groups(named[:2]), device=CPU)
+    verify_cn_parameter_binding(named, optimizer.param_groups, device=CPU, native=(nn.Parameter(torch.ones(1)),))
+    with pytest.raises(ValueError, match="unexpected shared"):
+        verify_cn_parameter_binding(named[:2], _groups(named[:2]), device=CPU)
+    outside_gru = [*named[:3], ("local.bias", named[3][1])]
+    with pytest.raises(ValueError, match="unexpected shared"):
+        verify_cn_parameter_binding(outside_gru, _groups(outside_gru), device=CPU)
+
+
+def test_binding_rejects_overlap_even_with_different_first_addresses_or_storage_wrappers():
+    backing, named = _packed_gru()
+    overlapping = [(GRU_NAMES[0], nn.Parameter(backing[:3])), *named[1:]]
+    with pytest.raises(ValueError, match="byte intervals overlap"):
+        verify_cn_parameter_binding(overlapping, _groups(overlapping), device=CPU)
+
+    buffer = bytearray(32)
+    wrappers = [torch.frombuffer(buffer, dtype=torch.float32, count=4, offset=offset) for offset in (0, 4)]
+    assert wrappers[0].untyped_storage().data_ptr() != wrappers[1].untyped_storage().data_ptr()
+    overlapping = [(name, nn.Parameter(view)) for name, view in zip(GRU_NAMES, wrappers)]
+    with pytest.raises(ValueError, match="byte intervals overlap"):
+        verify_cn_parameter_binding(overlapping, _groups(overlapping), device=CPU)
+    disjoint = [(GRU_NAMES[0], nn.Parameter(wrappers[0][:1])), overlapping[1]]
+    with pytest.raises(ValueError, match="unexpected shared"):
+        verify_cn_parameter_binding(disjoint, _groups(disjoint), device=CPU)
+
+
+def test_binding_rejects_native_allocation_alias_even_for_disjoint_parameter_views():
+    backing, named = _packed_gru()
+    for native in (named[0][1], nn.Parameter(backing[8:])):
+        with pytest.raises(ValueError, match="overlaps the native model"):
+            verify_cn_parameter_binding(named, _groups(named), device=CPU, native=(native,))
+
+    buffer = bytearray(32)
+    candidate = torch.frombuffer(buffer, dtype=torch.float32, count=6)[:2]
+    native = torch.frombuffer(buffer, dtype=torch.float32, count=2, offset=8)
+    named = [(GRU_NAMES[0], nn.Parameter(candidate))]
+    with pytest.raises(ValueError, match="overlaps the native model"):
+        verify_cn_parameter_binding(named, _groups(named), device=CPU, native=(nn.Parameter(native),))
+
+
+def test_binding_rejects_bad_registration_and_duplicate_named_parameters():
+    first, second = (nn.Parameter(torch.ones(1)) for _ in range(2))
+    named = [(GRU_NAMES[0], first), (GRU_NAMES[1], second)]
+    for groups in ([{"params": [first]}], [{"params": [second, first]}], [{"params": [first, first]}],
+                   [{"params": [first, nn.Parameter(second.detach().clone())]}],
+                   [{"params": [first]}, {"params": [second]}]):
+        with pytest.raises(ValueError, match="optimizer registration"):
+            verify_cn_parameter_binding(named, groups, device=CPU)
+    for duplicate in ([(GRU_NAMES[0], first), (GRU_NAMES[1], first)], [(GRU_NAMES[0], first), (GRU_NAMES[0], second)]):
+        with pytest.raises(ValueError, match="optimizer registration"):
+            verify_cn_parameter_binding(duplicate, _groups(duplicate), device=CPU)
+
+
+@pytest.mark.parametrize("case", ("noncontiguous", "dtype", "device", "frozen", "tensor", "empty", "truncated"))
+def test_binding_rejects_invalid_parameter_metadata_and_bounds(case):
+    device = CPU
+    parameter = nn.Parameter(torch.ones(2))
+    if case == "noncontiguous":
+        parameter = nn.Parameter(torch.ones(2, 4)[:, ::2])
+    elif case == "dtype":
+        parameter = nn.Parameter(parameter.detach().double())
+    elif case == "device":
+        device = torch.device("cuda:0")
+    elif case == "frozen":
+        parameter.requires_grad_(False)
+    elif case == "tensor":
+        parameter = torch.ones(2, requires_grad=True)
+    elif case == "empty":
+        parameter = nn.Parameter(torch.empty(0))
+    elif case == "truncated":
+        parameter.untyped_storage().resize_(parameter.element_size())
+    named = [(GRU_NAMES[0], parameter)]
+    reason = "invalid storage bounds" if case in ("empty", "truncated") else "not contiguous trainable FP32"
+    with pytest.raises(ValueError, match=reason):
+        verify_cn_parameter_binding(named, _groups(named), device=device)
 
 
 def _batch():

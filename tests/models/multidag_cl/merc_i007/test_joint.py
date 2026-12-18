@@ -37,6 +37,7 @@ def empty_cohort(root):
     for arm in joint.ARMS:
         batch = f"{joint.COHORT}__{arm}"
         status = {"task": joint.TASK, "group": "I007", "arm": arm, "scope": "formal", "batch_id": batch,
+                  "cohort_id": joint.COHORT, "head": "a" * 40,
                   "run_id": batch, "experiment_date": date, "status": "NOT_STARTED", **joint.HOLD}
         receipt = recorded(f"{arm}-status.json", status, root=root)
         rows.append({"arm": arm, "batch_id": batch, "run_id": batch, "head": "a" * 40, "stage": "NOT_STARTED",
@@ -72,6 +73,31 @@ def test_foreign_reused_and_tampered_receipts_fail(evidence_dir):
     reused["arms"][1]["evidence"]["status"] = reused["arms"][0]["evidence"]["status"]
     with pytest.raises(ValueError, match="same path"):
         joint.summarize(evidence_dir, recorded("reused.json", reused, root=evidence_dir), date)
+
+
+def test_cohort_rejects_b01_and_mixed_heads(evidence_dir):
+    manifest = empty_cohort(evidence_dir)
+    date = manifest["experiment_date"]
+    original = dict(manifest, cohort="I007-S100-B01")
+    with pytest.raises(ValueError, match="invalid cohort index identity"):
+        joint.summarize(evidence_dir, recorded("original.json", original, root=evidence_dir), date)
+
+    row = manifest["arms"][-1]
+    path = row["evidence"]["status"]["path"]
+    status = json.loads((evidence_dir / path).read_bytes())
+    row["evidence"]["status"] = recorded(path, dict(status, cohort_id="I007-S100-B01"), root=evidence_dir)
+    with pytest.raises(ValueError, match="inconsistent cohort_id"):
+        joint.summarize(evidence_dir, recorded("old-receipt.json", manifest, root=evidence_dir), date)
+
+    row["head"] = "b" * 40
+    row["evidence"]["status"] = recorded(path, dict(status, head=row["head"]), root=evidence_dir)
+    with pytest.raises(ValueError, match="one candidate tree"):
+        joint.summarize(evidence_dir, recorded("mixed-head.json", manifest, root=evidence_dir), date)
+
+    row["head"] = joint.I007_HEAD
+    row["evidence"]["status"] = recorded(path, dict(status, head=row["head"]), root=evidence_dir)
+    with pytest.raises(ValueError, match="foreign index row identity"):
+        joint.summarize(evidence_dir, recorded("original-head.json", manifest, root=evidence_dir), date)
 
 
 def test_inner_file_byte_integrity_and_member_names():

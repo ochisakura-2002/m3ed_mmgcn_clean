@@ -1,0 +1,59 @@
+schema: merc_i007_bn_v1
+task: MERC-ASTRA-007-INTEGRATION
+enabled: true
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+protocol_b: DEFERRED
+test: HOLD
+cohort_id: I007-S100-B01
+arm: B-N
+seed: 100
+direct_control: V1-N
+historical_anchor: V1-L0
+recipe: N
+recipe_version: I007.1
+model:
+  architecture: A007-B
+  parameters: [1718770, 1718182]
+  initialization: 1000702
+  dropout: 0.4
+  dropout_width: 192
+training:
+  epochs: 30
+  steps_per_epoch: 7
+  total_updates: 210
+  primary_targets: 144900
+  targets_per_epoch: 4830
+  batch_size: 16
+  learning_rate: 0.0005
+  min_lr_ratio: 0.05
+  optimizer: AdamW
+  betas: [0.9, 0.999]
+  eps: 0.000001
+  weight_decay: 0.0
+  foreach: false
+  fused: false
+  amp: false
+  gradient_clip: 5.0
+  curriculum: false
+  auxiliary_start: 0.25
+  auxiliary_end: 0.05
+  batch_loss_divisor: 690
+  center_sq_weight: 0.0
+  local_ce_weight: 0.0
+  margin6_weight: 0.04
+  primary_label_smoothing: 0.0
+  schedule_sha256: 7d395a48f50020de60f4a05560b733c0cfe19f155602dc1a641150670eb34d53
+selector: maxWF_minHardCE_earliest
+performance_gate:
+  correct_72: 706
+  correct_progress: 701
+  weighted_f1: 0.7109162689688828
+sources:
+  parent_head: fb53167d572db256ccdc3dd26cbf811a681fb1f0
+  parent_tree: af361db6249f2e5e2ef623f4e9dbed83f6e5dc89
+  evidence_sha256: 7aa43642c02badf227a2c3a5698e94658fb34be0f7878a758eb495e22a4c3751
+  tape_sha256: 06ae2513a530d48bd94f5bd55bf17a1ebfaa979bac604bb5fec0b8be6b9039d8
+output:
+  root: outputs
+  experiment_date: null
+  experiment_group: I007

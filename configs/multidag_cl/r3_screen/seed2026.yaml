@@ -1,0 +1,30 @@
+schema: merc_r3_screen_v1
+task: MERC_R3_SCREEN_001
+protocol: ORIGINAL_CT_MULTIDAG_DEV
+test_policy: HOLD
+product: P-Track
+training:
+  seed: 2026
+  epochs: 30
+  steps_per_epoch: 7
+  batch_size: 16
+  optimizer: AdamW
+  learning_rate: 0.0005
+  betas: [0.9, 0.999]
+  eps: 0.000001
+  weight_decay: 0.0
+  foreach: false
+  gradient_clip: 5.0
+  curriculum: false
+  scheduler: null
+  dtype: float32
+  auxiliary_weights: {T: 0.1, AV: 0.1}
+label_smoothing: 0.0
+view_weight: 0.1
+ema_half_life: 7
+trajectories:
+  - {id: l0, view: null, ema: true}
+  - {id: full, view: full, ema: false}
+  - {id: base, view: base, ema: false}
+updates: 630
+targets_per_trajectory: 144900

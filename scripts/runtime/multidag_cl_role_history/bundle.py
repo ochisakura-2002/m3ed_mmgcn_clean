@@ -97,39 +97,44 @@ def _check_run(arm, receipt, run, journal, analysis, rows):
 
 
 def _compute(receipt, runs, ledgers, rows):
+    return paired_analysis(receipt, runs, ledgers, rows, arms=ARMS)
+
+
+def paired_analysis(receipt, runs, ledgers, rows, *, arms):
+    """Compare a registered candidate against the certified original speaker model."""
     _hold(receipt["hold"])
     synthetic = receipt["synthetic"]
     n, steps = receipt["epochs"], receipt["steps_per_epoch"]
     _check(type(synthetic) is bool and type(n) is int and type(steps) is int
            and n > 0 and steps > 0 and (synthetic or (n, steps) == (30, 7))
-           and receipt["seed"] == SEED and receipt["arms"] == ARMS
+           and receipt["seed"] == SEED and receipt["arms"] == arms
            and re.fullmatch("[0-9a-f]{64}", receipt["binding_sha256"])
            and re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", receipt["head"]), "invalid experiment receipt")
-    trained = ARMS if synthetic else ARMS[1:]
+    trained = arms if synthetic else arms[1:]
     _check(set(runs) == set(ledgers) == set(trained), "missing or unexpected trained trajectory")
     if not synthetic or "checks" in receipt:
         binding = {k: v for k, v in receipt.items() if k not in ("binding_sha256", "checks")}
         historical = [] if synthetic else [row for row in rows if row["arm"] == "speaker"]
         _check(receipt["binding_sha256"] == _identity(binding)
                and receipt["reference_sha256"] == _identity(historical)
-               and receipt["new"] == trained and receipt["initialization"] == runs["transition"]["initialization"],
+               and receipt["new"] == trained and receipt["initialization"] == runs[arms[1]]["initialization"],
                "preflight binding or historical reference mismatch")
-    analysis = summarize(rows, ARMS, [SEED], formal=not synthetic)
-    reference = runs["transition"]
+    analysis = summarize(rows, arms, [SEED], formal=not synthetic)
+    reference = runs[arms[1]]
     for a in trained:
         _check(runs[a]["initialization"] == reference["initialization"]
                and runs[a]["batch_pairing"] == reference["batch_pairing"], "unpaired training")
         _check_run(a, receipt, runs[a], ledgers[a], analysis, rows)
     best = analysis["endpoints"]["Best"]["arms"]
-    raw, candidate = (best[a]["by_seed"][str(SEED)] for a in ARMS[:2])
+    raw, candidate = (best[a]["by_seed"][str(SEED)] for a in arms[:2])
     _check(synthetic or (raw["epoch"] == 8 and raw["correct"] == 697 and
                          isclose(raw["weighted_f1"], 0.7069825506567467, rel_tol=0, abs_tol=1e-12)),
            "historical speaker reference mismatch")
     advance = candidate["correct"] >= 703 and candidate["weighted_f1"] >= 0.7119825506567467
     analysis["summary"] = {
         "updates": n * steps * len(trained), "test_policy": "HOLD",
-        "speaker_correct": raw["correct"], "transition_correct": candidate["correct"],
-        "transition_weighted_f1": candidate["weighted_f1"],
+        "speaker_correct": raw["correct"], f"{arms[1]}_correct": candidate["correct"],
+        f"{arms[1]}_weighted_f1": candidate["weighted_f1"],
         "decision": "SYNTHETIC_ONLY" if synthetic else "ADVANCE_TO_CONFIRMATION" if advance else "STOP",
     }
     return analysis

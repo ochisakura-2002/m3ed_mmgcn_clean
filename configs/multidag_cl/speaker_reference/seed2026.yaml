@@ -1,0 +1,10 @@
+schema: speaker_reference_v1
+seed: 2026
+reference: speaker
+train: [reference]
+epochs: 30
+steps_per_epoch: 7
+reference_count_offset: 2
+minimum_correct: 703
+minimum_weighted_f1: 0.7119825506567467
+test: HOLD

@@ -6,6 +6,7 @@ from typing import Callable
 from contextlib import redirect_stdout
 import json
 import os
+import sys
 from pathlib import Path
 
 import torch
@@ -188,6 +189,9 @@ def workflow(args, study=ROLE_HISTORY):
                 print(f"Training {mode}, seed {SEED}, committed updates {len(journal.rows)}", flush=True)
                 paths.launcher_log_root.mkdir(parents=True, exist_ok=True)
                 log = inside(paths.launcher_log_root / f"{mode}.log", paths.output_base)
+                # train_arm redirects stdout into a persistent file. Also send the
+                # committed epoch scores to the caller's original terminal.
+                trial.progress_stream = sys.stdout
                 with log.open("a", encoding="utf-8", buffering=1) as stream, redirect_stdout(stream):
                     result = train_arm(trial, run, epochs=epochs, resume=run.exists(), stop_after=args.stop_after)
                 if result is None:

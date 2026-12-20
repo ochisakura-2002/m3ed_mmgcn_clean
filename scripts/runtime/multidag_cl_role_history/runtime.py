@@ -38,16 +38,29 @@ def check_step(row, mode, batch, signature, index):
     validate_step(base, "l0", batch, signature, index, ema_enabled=False)
 
 
+def epoch_line(mode, row, epochs):
+    """Use the completed full-split evaluations. No additional inference or RNG draws."""
+    fit, dev = row["fit"], row["dev"]
+    return (f"[{mode}] Epoch {row['epoch']:02d}/{epochs:02d} | "
+            f"Train ACC {fit['accuracy']:.2%} | Dev ACC {dev['accuracy']:.2%} | "
+            f"Dev weighted F1 {dev['weighted_f1']:.2%}")
+
+
 class Routing(PairedRuntime):
+    modes = ARMS
+    model_type = RoleModel
+    protocol = "role_history_v1"
+    progress_stream = None
+
     def __init__(self, datasets, mode, *, data, head, synthetic, binding, tape=None,
                  batches=(), signatures=(), journal=None):
-        require(mode in ARMS, "unknown routing experiment")
-        experiment = {"seed": SEED, "routing": mode, "binding": binding, "protocol": "role_history_v1"}
+        require(mode in self.modes, "unknown routing experiment")
+        experiment = {"seed": SEED, "routing": mode, "binding": binding, "protocol": self.protocol}
         super().__init__(PRODUCT, datasets, seed=SEED, experiment=experiment,
                          data_identity=data, git_head=head, synthetic=synthetic, tape=tape)
         self.trajectory = mode
         self.batches, self.signatures, self.journal = batches, signatures, journal
-        model = RoleModel(SEED, "speaker" if mode == "transition" else mode).to(self.device)
+        model = self.model_type(SEED, "speaker" if mode == "transition" else mode).to(self.device)
         model.audit_config = self.model.audit_config
         original = list(self.model.named_parameters())
         trial = list(model.named_parameters())
@@ -159,6 +172,10 @@ class Routing(PairedRuntime):
         checkpoint = load_checkpoint(path, torch.device("cpu"))
         self.validate_last(checkpoint)
         self.journal.commit(path, checkpoint, seconds=perf_counter() - started)
+        line = epoch_line(self.trajectory, self.history[-1], self.journal.limit // self.steps_per_epoch)
+        print(line, flush=True)
+        if self.progress_stream is not None:
+            print(line, file=self.progress_stream, flush=True)
         return improved
 
     def resume(self, path):

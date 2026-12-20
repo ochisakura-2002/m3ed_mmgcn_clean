@@ -1,0 +1,10 @@
+schema: role_history_v1
+seed: 2026
+reference: speaker
+train: [transition, balanced, parity]
+pair_loss_weight: 0.1
+epochs: 30
+steps_per_epoch: 7
+test: HOLD
+minimum_correct: 703
+minimum_weighted_f1: 0.7119825506567467

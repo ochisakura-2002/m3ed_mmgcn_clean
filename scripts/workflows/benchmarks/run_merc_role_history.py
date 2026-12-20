@@ -1,6 +1,8 @@
 """One single-seed experiment. Collection can never start or repeat training."""
 
 import argparse
+from dataclasses import dataclass
+from typing import Callable
 from contextlib import redirect_stdout
 import json
 import os
@@ -30,7 +32,24 @@ GROUP = "merc_role_history"
 DATE = "20261220"
 
 
-def paths_for(args):
+@dataclass(frozen=True)
+class Study:
+    group: str
+    batch: str
+    prefix: str
+    prepare: Callable
+    trial: Callable
+    archive: object
+
+    @staticmethod
+    def initialization(receipt, mode):
+        return receipt["initialization"]
+
+
+ROLE_HISTORY = Study(GROUP, BATCH, "role_history_", prepare, Routing, bundle)
+
+
+def paths_for(args, study=ROLE_HISTORY):
     if args.synthetic_dir is None:
         require(args.candidate_head and args.candidate_head == git_head(), "pin the exact released commit")
         formal_guard(args.candidate_head)
@@ -38,23 +57,23 @@ def paths_for(args):
     else:
         tmp = inside(ROOT / "tmp", ROOT)
         base = inside(args.synthetic_dir, tmp)
-        require(base.parent == tmp and base.name.startswith("role_history_") and not args.candidate_head,
-                "use a fresh tmp/role_history_* synthetic directory")
-    p = resolve_output_paths(output_base=base, experiment_date=DATE, experiment_group=GROUP, batch_id=BATCH)
+        require(base.parent == tmp and base.name.startswith(study.prefix) and not args.candidate_head,
+                f"use a fresh tmp/{study.prefix}* synthetic directory")
+    p = resolve_output_paths(output_base=base, experiment_date=DATE, experiment_group=study.group, batch_id=study.batch)
     for directory in (p.manifest_root, p.runs_root, p.launcher_log_root, p.analysis_root):
         inside(directory, base)
     return p
 
 
-def paths_and_journal(paths, mode, receipt):
-    run = inside(paths.runs_root / f"{mode}_{BATCH}", paths.output_base)
+def paths_and_journal(paths, mode, receipt, study=ROLE_HISTORY):
+    run = inside(paths.runs_root / f"{mode}_{study.batch}", paths.output_base)
     ledger = inside(paths.manifest_root / f"{mode}.json", paths.output_base)
     if run.exists():
         require(run.is_dir(), "invalid training path")
         for item in run.rglob("*"):
             inside(item, run)
             require(not item.is_symlink(), "unexpected alias in run")
-    identity = {"task": GROUP, "trajectory": mode, "seed": SEED,
+    identity = {"task": study.group, "trajectory": mode, "seed": SEED,
                 "recipe_sha256": receipt["binding_sha256"]}
     journal = Journal(ledger, identity=identity, limit=receipt["epochs"] * receipt["steps_per_epoch"],
                       source_check=lambda: check_bound_sources(receipt))
@@ -93,12 +112,12 @@ def check_registration(jobs, state):
                     "cannot continue without a complete run")
 
 
-def workflow(args):
+def workflow(args, study=ROLE_HISTORY):
     tiny = args.synthetic_dir is not None
     require(not args.stop_after or (tiny and args.action == "run"), "pause is synthetic-only")
     torch.set_num_threads(1 if tiny else 24)
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
-    paths = paths_for(args)
+    paths = paths_for(args, study)
     if not tiny and args.action != "status":
         torch.cuda.set_per_process_memory_fraction(0.8, 0)
     manifest = paths.manifest_root
@@ -106,13 +125,13 @@ def workflow(args):
         manifest.mkdir(parents=True, exist_ok=True)
     receipt_path = inside(manifest / "preflight.json", paths.output_base)
     state_path = inside(manifest / "state.json", paths.output_base)
-    archive = inside(paths.analysis_root / (BATCH + ".zip"), paths.output_base)
+    archive = inside(paths.analysis_root / (study.batch + ".zip"), paths.output_base)
     with batch_lock(inside(manifest / "owner.lock", paths.output_base)):
         if args.action == "preflight":
             require(not any(p.name not in ("owner.lock", "preflight.json") for p in manifest.iterdir())
                     and not paths.runs_root.exists() and not archive.exists(),
                     "batch already exists, inspect status instead of starting again")
-            _, _, receipt, _ = prepare(tiny, git_head(), manifest, qualification=True)
+            _, _, receipt, _ = study.prepare(tiny, git_head(), manifest, qualification=True)
             check_bound_sources(receipt)
             if receipt_path.exists():
                 previous = read_json(receipt_path)
@@ -141,22 +160,22 @@ def workflow(args):
             return {**state, "positions": positions}
         if state["phase"] == "ARCHIVED":
             require(args.action == "collect", "archived experiment cannot train")
-            return bundle.verify(archive, state["sha256"])
+            return study.archive.verify(archive, state["sha256"])
         allowed = {"run": ("PREFLIGHT_READY",), "resume": ("RUNNING", "PAUSED"),
                    "collect": ("TRAINING_COMPLETE",)}
         require(state["phase"] in allowed[args.action], f"cannot {args.action} in {state['phase']}")
-        datasets, options, live, rows = prepare(tiny, git_head(), manifest, qualification=False)
+        datasets, options, live, rows = study.prepare(tiny, git_head(), manifest, qualification=False)
         require(live["binding_sha256"] == receipt["binding_sha256"], "live assets or methods changed")
         check_bound_sources(receipt)
         collecting = args.action == "collect"
         epochs = receipt["epochs"]
         results, ledgers = {}, {}
-        jobs = [(mode, *paths_and_journal(paths, mode, receipt)) for mode in receipt["new"]]
+        jobs = [(mode, *paths_and_journal(paths, mode, receipt, study)) for mode in receipt["new"]]
         check_registration(jobs, state)
         require(not collecting or state["completed"] == receipt["new"], "collection requires all runs")
         for mode, run, journal in jobs:
-            trial = Routing(datasets, mode, **options, journal=journal)
-            require(trial.initialization == receipt["initialization"], "initialization changed")
+            trial = study.trial(datasets, mode, **options, journal=journal)
+            require(trial.initialization == study.initialization(receipt, mode), "initialization changed")
             journal.reconcile(run / "checkpoints/last_model.pt", trial)
             validate_zero_update_run(run, journal, trial, epochs)
             if not (run / "result.json").is_file():
@@ -191,21 +210,21 @@ def workflow(args):
             durable_json(state_path, state)
             return {**state, "updates": sum(len(j.rows) for _, _, j in jobs), **receipt["hold"]}
         paths.analysis_root.mkdir(parents=True, exist_ok=True)
-        result = bundle.collect(paths.analysis_root, receipt=receipt, runs=results, ledgers=ledgers, rows=rows)
-        verified = bundle.verify(archive, result["sha256"])
+        result = study.archive.collect(paths.analysis_root, receipt=receipt, runs=results, ledgers=ledgers, rows=rows)
+        verified = study.archive.verify(archive, result["sha256"])
         state.update(phase="ARCHIVED", sha256=result["sha256"])
         durable_json(state_path, state)
         return verified
 
 
-def main(argv=None):
+def main(argv=None, *, study=ROLE_HISTORY):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("preflight", "run", "resume", "collect", "status"))
     parser.add_argument("--candidate-head")
     parser.add_argument("--synthetic-dir", type=Path)
     parser.add_argument("--stop-after", type=int, choices=[1])
     args = parser.parse_args(argv)
-    print(json.dumps(workflow(args), sort_keys=True, indent=2))
+    print(json.dumps(workflow(args, study), sort_keys=True, indent=2))
 
 
 if __name__ == "__main__":

@@ -153,6 +153,10 @@ def _same(a, b):
 
 
 def verify(path: Path, sha256: str):
+    return verify_archive(path, sha256, compute=_compute)
+
+
+def verify_archive(path, sha256, *, compute):
     """Read only a bounded in-memory ZIP. No member is ever extracted to disk."""
     path = Path(path).absolute()
     _check(path.is_file() and not path.is_symlink() and path.stat().st_size <= LIMIT, "invalid archive path or size")
@@ -169,19 +173,25 @@ def verify(path: Path, sha256: str):
     for name, raw in files.items():
         payload[name] = json.loads(raw)
         _check(_json(payload[name]) == raw, "invalid or duplicate JSON fields")
-    analysis = _compute(payload["receipt.json"], payload["runs.json"], payload["ledgers.json"],
+    analysis = compute(payload["receipt.json"], payload["runs.json"], payload["ledgers.json"],
                         payload["dev_predictions.json"])
     _check(_same(analysis, payload["analysis.json"]), "analysis did not reproduce")
     return dict(analysis["summary"], archive=str(path), sha256=sha256)
 
 
 def collect(directory: Path, *, receipt: dict, runs: dict, ledgers: dict, rows: list):
+    return publish_archive(directory, "role_history_2026.zip", receipt=receipt, runs=runs, ledgers=ledgers,
+                           rows=rows, compute=_compute, verifier=verify)
+
+
+def publish_archive(directory, filename, *, receipt, runs, ledgers, rows, compute, verifier):
     """Publish by atomic no-replace link, including on concurrent collection attempts."""
     directory = Path(directory).absolute()
     _check(directory.is_dir() and directory.resolve() == directory, "invalid archive directory")
-    path = directory / "role_history_2026.zip"
+    _check(Path(filename).name == filename and filename.endswith(".zip"), "invalid archive name")
+    path = directory / filename
     objects = {"receipt.json": receipt, "runs.json": runs, "ledgers.json": ledgers,
-               "dev_predictions.json": rows, "analysis.json": _compute(receipt, runs, ledgers, rows)}
+               "dev_predictions.json": rows, "analysis.json": compute(receipt, runs, ledgers, rows)}
     files = {name: _json(obj) for name, obj in objects.items()}
     files["manifest.json"] = _json(_manifest(files))
     _check(sum(map(len, files.values())) <= LIMIT, "evidence exceeds size limit")
@@ -201,11 +211,11 @@ def collect(directory: Path, *, receipt: dict, runs: dict, ledgers: dict, rows: 
                 output.write(data)
                 output.flush()
                 os.fsync(output.fileno())
-            verify(temporary, expected)
+            verifier(temporary, expected)
             try:
                 os.link(temporary, path)
             except FileExistsError:
                 pass
         finally:
             temporary.unlink()
-    return verify(path, expected)
+    return verifier(path, expected)

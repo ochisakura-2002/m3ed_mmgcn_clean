@@ -1,0 +1,11 @@
+schema: turn_graph_v1
+seed: 2026
+train: [speaker, turn, self_only, original]
+epochs: 30
+steps_per_epoch: 7
+reference: speaker
+candidate: turn
+minimum_gain_correct: 6
+minimum_gain_weighted_f1: 0.005
+test: HOLD
+graph_seed_original: 202600302

@@ -147,7 +147,7 @@ def qualify(trial, batch, signature, max_length):
         return 0
 
 
-def prepare(tiny, head, location, *, qualification):
+def prepare(tiny, head, location, *, qualification, synthetic_turns=False):
     require(head == git_head() and json_identity(yaml.safe_load((ROOT / CONFIG).read_bytes())) == json_identity(PLAN),
             "commit or recipe mismatch")
     native = recipe()
@@ -158,6 +158,9 @@ def prepare(tiny, head, location, *, qualification):
             for item in ds.items:
                 item["speaker_ids_int"] = item["speaker_ids_int"].clone()
                 item["speaker_ids_int"][1] = 0
+                if synthetic_turns and len(item["speaker_ids_int"]) >= 4:
+                    # Only the turn study needs unequal completed runs before a target.
+                    item["speaker_ids_int"][2:4] = torch.tensor([1, 0])
         data, tape, runs, rng, cert = {"synthetic": True}, None, {}, {}, {}
         epochs, new = 2, ARMS
         environment = {"python": sys.version, "torch": str(torch.__version__)}

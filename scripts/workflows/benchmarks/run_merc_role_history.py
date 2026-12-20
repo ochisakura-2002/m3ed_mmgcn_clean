@@ -46,6 +46,12 @@ class Study:
     def initialization(receipt, mode):
         return receipt["initialization"]
 
+    def describe(self, paths, receipt):
+        return {}
+
+    def additional_runs(self, paths, receipt, *, collecting):
+        return {}, 0
+
 
 ROLE_HISTORY = Study(GROUP, BATCH, "role_history_", prepare, Routing, bundle)
 
@@ -147,7 +153,8 @@ def workflow(args, study=ROLE_HISTORY):
             durable_json(state_path, state)
             return {**state, **receipt["hold"], "head": receipt["head"], "synthetic": tiny,
                     "seed": SEED, "counts": receipt["counts"], "checks": receipt["checks"],
-                    "training_arms": receipt["new"], "planned_updates": len(receipt["new"]) * len(receipt["batches"])}
+                    "training_arms": receipt["new"], "planned_updates": len(receipt["new"]) * len(receipt["batches"]),
+                    **study.describe(paths, receipt)}
         state, receipt = read_state(paths)
         require(receipt["synthetic"] is tiny, "cannot cross synthetic and formal modes")
         if args.action == "status":
@@ -158,7 +165,7 @@ def workflow(args, study=ROLE_HISTORY):
                     record = read_json(ledger)
                     positions[mode] = {"updates": len(record["rows"]), "phase": record["phase"],
                                        "intent": record["intent"], "epochs": len(record["commits"])}
-            return {**state, "positions": positions}
+            return {**state, "positions": positions, **study.describe(paths, receipt)}
         if state["phase"] == "ARCHIVED":
             require(args.action == "collect", "archived experiment cannot train")
             return study.archive.verify(archive, state["sha256"])
@@ -209,12 +216,17 @@ def workflow(args, study=ROLE_HISTORY):
                                     result["E30"]["predictions"]))
             del trial
         check_bound_sources(receipt)
+        extras, additional = study.additional_runs(paths, receipt, collecting=collecting)
+        if extras:
+            check_bound_sources(receipt)
         if not collecting:
             state["phase"] = "TRAINING_COMPLETE"
             durable_json(state_path, state)
-            return {**state, "updates": sum(len(j.rows) for _, _, j in jobs), **receipt["hold"]}
+            return {**state, "updates": sum(len(j.rows) for _, _, j in jobs) + additional,
+                    **receipt["hold"], **study.describe(paths, receipt)}
         paths.analysis_root.mkdir(parents=True, exist_ok=True)
-        result = study.archive.collect(paths.analysis_root, receipt=receipt, runs=results, ledgers=ledgers, rows=rows)
+        result = study.archive.collect(paths.analysis_root, receipt=receipt, runs=results, ledgers=ledgers,
+                                       rows=rows, **extras)
         verified = study.archive.verify(archive, result["sha256"])
         state.update(phase="ARCHIVED", sha256=result["sha256"])
         durable_json(state_path, state)

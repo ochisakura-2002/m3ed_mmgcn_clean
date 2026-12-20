@@ -1,5 +1,8 @@
 """Certify only the registered single-seed comparison. No real forward in preflight."""
 
+from hashlib import sha256
+import os
+from pathlib import Path
 from shutil import disk_usage
 import sys
 
@@ -13,7 +16,7 @@ from scripts.runtime.multidag_cl_deep_integrated_003.runtime import objectives, 
 from scripts.runtime.multidag_cl_deep_integrated_003_multiseed.spec import recipe
 from scripts.runtime.multidag_cl_r3_screen.evidence import (
     ROOT, COUNTS, archive_source_paths, candidate_source_binding, formal_assets,
-    git_head, ordered_turns, require, source_binding, synthetic_chain, validate_chain,
+    git_head, inside, ordered_turns, require, source_binding, synthetic_chain, validate_chain,
 )
 from scripts.runtime.multidag_cl_r3_screen.runtime import rng_digest
 from scripts.runtime.multidag_cl_ta_v0.formal import json_identity
@@ -31,6 +34,50 @@ CONFIG = "configs/multidag_cl/role_history/seed2026.yaml"
 PLAN = {"schema": "role_history_v1", "seed": SEED, "reference": "speaker",
         "train": list(ARMS[1:]), "pair_loss_weight": WEIGHT, "epochs": 30, "steps_per_epoch": 7,
         "test": "HOLD", "minimum_correct": 703, "minimum_weighted_f1": 0.7119825506567467}
+
+
+def split_generated(sources, root=ROOT):
+    """Bind PyTorch's generated helper by content, not its per-process random path."""
+    project = dict(sources)
+    name = "_remote_module_non_scriptable"
+    module = sys.modules.get(name)
+    if module is None:
+        return project, {}
+    path = Path(module.__file__).absolute()
+    if not path.is_relative_to(root):
+        return project, {}
+    inside(path, root)
+    owner = sys.modules.get("torch.distributed.nn.jit.instantiator")
+    scratch = inside(Path(os.environ.get("TMPDIR", "")), root / "tmp")
+    require(scratch.parent == root / "tmp" and scratch.name.startswith("role_history_runtime_")
+            and path.parent.parent == scratch and path.name == name + ".py"
+            and owner is not None and path.parent == Path(owner.INSTANTIATED_TEMPLATE_DIR_PATH)
+            and path.parent == Path(owner._TEMP_DIR.name) and path == Path(module.__spec__.origin),
+            "unverified temporary module origin")
+    # Recreate the non-scriptable template from the installed torch implementation.
+    expected = owner.get_remote_module_template(True).format(
+        assign_module_interface_cls="module_interface_cls = None", args="*args", kwargs="**kwargs",
+        arg_types="*args, **kwargs", arrow_and_return_type="", arrow_and_future_return_type="",
+        jit_script_decorator="").encode("utf-8")
+    raw = path.read_bytes()
+    key = path.relative_to(root).as_posix()
+    require(project.get(key) == sha256(raw).hexdigest()
+            and (raw == expected or os.name == "nt" and raw == expected.replace(b"\n", b"\r\n")),
+            "generated torch helper changed")
+    del project[key]
+    return project, {name: sha256(expected).hexdigest()}
+
+
+def bound_inventory(tiny, paths):
+    return split_generated(source_binding(formal=not tiny, historical_sources=paths))
+
+
+def check_bound_sources(binding):
+    project, generated = bound_inventory(binding["synthetic"], binding["historical_source_paths"])
+    require(git_head() == binding["head"] and project == binding["sources"]
+            and generated == binding["generated_modules"], "project source or generated helper changed")
+    if not binding["synthetic"]:
+        candidate_source_binding(binding["head"], project, previous=binding["git_identity"])
 
 
 def changes(turns):
@@ -115,7 +162,7 @@ def prepare(tiny, head, location, *, qualification):
         epochs, new = 2, ARMS
         environment = {"python": sys.version, "torch": str(torch.__version__)}
     else:
-        candidate_source_binding(head, source_binding(formal=True, historical_sources=paths))
+        candidate_source_binding(head, bound_inventory(False, paths)[0])
         data_sets, (data, tapes, runs, rng), cert = certified_history(formal_assets(), verify_weights=True)
         tape = tapes[str(SEED)]
         paths += archive_source_paths(cert["five_seed_archive"])
@@ -155,8 +202,9 @@ def prepare(tiny, head, location, *, qualification):
             checks["peak_reserved_bytes"][mode] = qualify(trial, batches[0], signatures[0], longest)
             require(rng_digest(trial.device) == signatures[0][0], "probe advanced training randomness")
             del trial
-    sources = source_binding(formal=not tiny, historical_sources=paths)
-    binding = {**common, "sources": sources, "historical_source_paths": paths, "plan": PLAN,
+    sources, generated = bound_inventory(tiny, paths)
+    binding = {**common, "sources": sources, "generated_modules": generated,
+               "historical_source_paths": paths, "plan": PLAN,
                "git_identity": {} if tiny else candidate_source_binding(head, sources),
                "native_recipe": native, "initialization": anchor.initialization,
                "history_sha256": json_identity(cert), "reference_sha256": json_identity(baseline),

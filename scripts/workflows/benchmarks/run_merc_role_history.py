@@ -13,10 +13,10 @@ from scripts.runtime.multidag_cl_deep_integrated_003.runtime import read_complet
 from scripts.runtime.multidag_cl_e1.runtime import train_arm
 from scripts.runtime.multidag_cl_group_isolated.protocol import read_json
 from scripts.runtime.multidag_cl_r3_screen.evidence import (
-    ROOT, Journal, check_bound_sources, durable_json, formal_guard, git_head, inside, require,
+    ROOT, Journal, durable_json, formal_guard, git_head, inside, require,
 )
 from scripts.runtime.multidag_cl_role_history import bundle
-from scripts.runtime.multidag_cl_role_history.evidence import predictions, prepare
+from scripts.runtime.multidag_cl_role_history.evidence import check_bound_sources, predictions, prepare
 from scripts.runtime.multidag_cl_role_history.runtime import Routing, SEED
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
 from scripts.runtime.multidag_cl_v2_ahr.runtime import validate_tape

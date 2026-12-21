@@ -1,0 +1,59 @@
+schema: modality_value_v1
+seed: 2026
+reference: speaker
+train:
+- prototype
+- margin
+- gate
+- utility
+- full
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 706
+minimum_weighted_f1: 0.7157684455486505
+test: HOLD
+history: sqrt_strict_history_mass
+extra_parameters:
+  speaker: 0
+  prototype: 0
+  margin: 0
+  gate: 12418
+  utility: 12418
+  full: 12418
+prototype:
+  temperature: 0.2
+  weight: 0.1
+  input: unconditioned
+utility:
+  modes:
+  - utility
+  - full
+  weight: 0.1
+  target: tanh_logp_all_minus_omit
+  scale: 0.5
+  predictor:
+  - 192
+  - 32
+  - 1
+  scoring: ungated_current_omission
+margin:
+  modes:
+  - margin
+  - gate
+  - full
+  gap: 6.0
+  weight: 0.1
+  reduction: mean_valid_classes
+meld:
+  modes:
+  - speaker
+  - prototype
+  - margin
+  - gate
+  - utility
+  - full
+  epochs: 20
+  batch_size: 32
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

@@ -62,6 +62,15 @@ class Routing(PairedRuntime):
         self.batches, self.signatures, self.journal = batches, signatures, journal
         model = self.model_type(SEED, "speaker" if mode == "transition" else mode).to(self.device)
         model.audit_config = self.model.audit_config
+        self.check_pairing(model)
+        self.model = model
+        # No optimizer state exists yet. Rebind to the matched tensors, including on CUDA.
+        self.optimizer = torch.optim.AdamW(model.parameters(), **self.optimizer.defaults)
+        self.optimizer.register_step_pre_hook(self._before)
+        require(rng_digest(self.device) == json_identity(self.initialization["first_update_rng"]),
+                "routing consumed training randomness")
+
+    def check_pairing(self, model):
         original = list(self.model.named_parameters())
         trial = list(model.named_parameters())
         require([k for k, _ in original] == [k for k, _ in trial] and
@@ -69,12 +78,6 @@ class Routing(PairedRuntime):
                 "paired parameter names, order or initialization changed")
         require(sum(p.numel() for p in model.deployment().parameters()) == self.deployment_parameter_count,
                 "deployment parameter count changed")
-        self.model = model
-        # No optimizer state exists yet. Rebind to the matched tensors, including on CUDA.
-        self.optimizer = torch.optim.AdamW(model.parameters(), **self.optimizer.defaults)
-        self.optimizer.register_step_pre_hook(self._before)
-        require(rng_digest(self.device) == json_identity(self.initialization["first_update_rng"]),
-                "routing consumed training randomness")
 
     def _transition_step(self, batch):
         if not self.optimizer_steps:

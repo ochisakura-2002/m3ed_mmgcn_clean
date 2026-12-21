@@ -1,0 +1,41 @@
+schema: context_fusion_v1
+seed: 2026
+reference: speaker
+train:
+- prototype
+- local
+- single
+- full
+- stable
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 705
+minimum_weighted_f1: 0.7157684455486505
+test: HOLD
+history: strict_role_pair_retrieval_current_readout_only
+extra_parameters:
+  speaker: 0
+  prototype: 0
+  local: 22209
+  single: 12576
+  full: 22209
+  stable: 22209
+prototype:
+  temperature: 0.2
+  weight: 0.1
+  input: unconditioned
+local_supervision: 0.1
+symmetric_kl: 1.0
+meld:
+  modes:
+  - speaker
+  - prototype
+  - local
+  - single
+  - full
+  - stable
+  epochs: 20
+  batch_size: 32
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

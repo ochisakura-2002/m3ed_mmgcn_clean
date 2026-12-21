@@ -181,7 +181,8 @@ def fit(mode, data, receipt, folder, *, pause_at=None):
     return fit_arm(mode, data, receipt, folder, model_type=MeldModel, loss_fn=objective, pause_at=pause_at)
 
 
-def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, training_step=None):
+def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, training_step=None, on_commit=None,
+            expected_initial=None):
     """Common paired optimizer, checkpoint and evaluation path."""
     plan = receipt["meld"]
     epochs, bs = plan["epochs"], plan["batch_size"]
@@ -195,7 +196,8 @@ def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, 
     seed_everything(device, SEED)
     model = model_type(mode, seed=SEED).to(device)
     identity = dict(mode=mode, seed=SEED, binding=receipt["binding_sha256"], initial=initial_hash(model))
-    require("initial" not in plan or plan["initial"] == identity["initial"],
+    initial = plan.get("initial") if expected_initial is None else expected_initial
+    require(initial is None or initial == identity["initial"],
             "MELD initialization differs from preflight")
     optimizer = torch.optim.AdamW(model.parameters(), lr=PLAN["meld"]["lr"], weight_decay=0, eps=1e-6,
                                   foreach=False)
@@ -205,6 +207,8 @@ def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, 
         model.load_state_dict(ck["model"])
         optimizer.load_state_dict(ck["optimizer"])
         history, best, selected = ck["history"], ck["best_model"], ck["best_epoch"]
+        if on_commit is not None:
+            on_commit(folder, mode, selected, history[selected - 1]["dev"], best)
         del ck
     result_file = inside(folder / "result.json", folder)
     require(len(history) <= epochs and (not result_file.exists() or len(history) == epochs),
@@ -241,6 +245,8 @@ def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, 
                                best_epoch=selected, best_model=best, history=history))
         durable_json(inside(folder / "commit.json", folder), dict(identity=identity, epoch=epoch,
                      history_sha256=digest(history), checkpoint_sha256=sha))
+        if on_commit is not None:
+            on_commit(folder, mode, selected, history[selected - 1]["dev"], best)
         line = epoch_line("MELD/" + mode, row, epochs)
         print(line, flush=True)
         with inside(folder / "epochs.log", folder).open("a", encoding="utf-8") as log:

@@ -47,6 +47,18 @@ class Study:
     def initialization(receipt, mode):
         return receipt["initialization"]
 
+    @staticmethod
+    def read_result(trial, run, epochs):
+        return read_completed(trial, run, epochs=epochs)
+
+    @staticmethod
+    def initialize_tracking(paths, receipt):
+        return None
+
+    @staticmethod
+    def completed_iemocap(run, mode, result):
+        pass
+
     def describe(self, paths, receipt):
         return {}
 
@@ -149,11 +161,13 @@ def workflow(args, study=ROLE_HISTORY):
                 receipt = previous
             else:
                 durable_json(receipt_path, receipt)
+            tracking = study.initialize_tracking(paths, receipt)
             state = {"phase": "PREFLIGHT_READY", "receipt_sha256": sha256_file(receipt_path),
                      "started": [], "completed": []}
             durable_json(state_path, state)
             return {**state, **receipt["hold"], "head": receipt["head"], "synthetic": tiny,
                     "seed": SEED, "counts": receipt["counts"], "checks": receipt["checks"],
+                    **({"best_models": tracking} if tracking is not None else {}),
                     "training_arms": receipt["new"], "planned_updates": len(receipt["new"]) * len(receipt["batches"]),
                     **study.describe(paths, receipt)}
         state, receipt = read_state(paths)
@@ -176,6 +190,7 @@ def workflow(args, study=ROLE_HISTORY):
         datasets, options, live, rows = study.prepare(tiny, git_head(), manifest, qualification=False)
         require(live["binding_sha256"] == receipt["binding_sha256"], "live assets or methods changed")
         check_bound_sources(receipt)
+        study.initialize_tracking(paths, receipt)
         collecting = args.action == "collect"
         epochs = receipt["epochs"]
         results, ledgers = {}, {}
@@ -207,8 +222,9 @@ def workflow(args, study=ROLE_HISTORY):
                     durable_json(state_path, state)
                     return state
             require(len(journal.rows) == journal.limit, "incomplete committed schedule")
-            result = read_completed(trial, run, epochs=epochs)
+            result = study.read_result(trial, run, epochs)
             validate_tape(result, receipt["tape"])
+            study.completed_iemocap(run, mode, result)
             if mode not in state["completed"]:
                 state["completed"].append(mode)
                 durable_json(state_path, state)

@@ -29,7 +29,7 @@ def _candidates(best, tiny, *, arms=ARMS, plan=PLAN):
                 candidates=candidates)
 
 
-def _iemocap(receipt, runs, ledgers, rows, *, arms=ARMS, plan=PLAN, archived=()):
+def _iemocap(receipt, runs, ledgers, rows, *, arms=ARMS, plan=PLAN, archived=(), sizes=None):
     tiny = receipt["synthetic"]
     trained = arms if tiny else [arm for arm in plan["train"] if arm not in archived]
     _check(_same(receipt["plan"], plan) and receipt["new"] == trained
@@ -43,9 +43,10 @@ def _iemocap(receipt, runs, ledgers, rows, *, arms=ARMS, plan=PLAN, archived=())
                and set(git["blobs"]) == set(receipt["sources"])
                and receipt["counts"] == {"train": [100, 4830], "dev": [20, 980]},
                "incorrect archived reference, population or source")
-    for run in runs.values():
+    for mode, run in runs.items():
+        expected_sizes = (2326402, 2325238) if sizes is None else sizes(mode)
         _check(run["experiment"]["protocol"] == plan["schema"]
-               and (run["parameter_count"], run["deployment_parameter_count"]) == (2326402, 2325238),
+               and (run["parameter_count"], run["deployment_parameter_count"]) == expected_sizes,
                "IEMOCAP experiment or parameter count mismatch")
     analysis = paired_analysis(receipt, runs, ledgers, rows, arms=arms, archived=archived)
     # The older helper's summary covers only arms[1]. Replace it in full.
@@ -103,7 +104,7 @@ def _meld(receipt, runs):
     return check_meld_runs(receipt, runs, MELD_MODES)
 
 
-def check_meld_runs(receipt, runs, modes_to_check, *, archived_binding=None):
+def check_meld_runs(receipt, runs, modes_to_check, *, archived_binding=None, sizes=None, initials=None):
     """Recompute scores and the full paired schedule, including reused controls."""
     tiny, plan = receipt["synthetic"], receipt["meld"]
     _check(set(runs) == set(modes_to_check), "MELD run set differs")
@@ -117,9 +118,10 @@ def check_meld_runs(receipt, runs, modes_to_check, *, archived_binding=None):
     for mode in modes_to_check:
         run = runs[mode]
         binding = bindings.get(mode, receipt["binding_sha256"])
-        expected = dict(seed=SEED, binding=binding, initial=initial, mode=mode)
+        expected_sizes = (2135985, 2134627) if sizes is None else sizes(mode, meld=True)
+        expected = dict(seed=SEED, binding=binding, initial=initial if initials is None else initials[mode], mode=mode)
         history, reports = run["epochs"], run["endpoints"]
-        _check(_same(run["identity"], expected) and (run["parameters"], run["deployed"]) == (2135985, 2134627)
+        _check(_same(run["identity"], expected) and (run["parameters"], run["deployed"]) == expected_sizes
                and len(history) == len(schedule) and run["updates"] == updates
                and set(reports) == {"selected", "last"}, "invalid MELD identity, budget or endpoints")
         for i, (row, batches) in enumerate(zip(history, schedule), 1):

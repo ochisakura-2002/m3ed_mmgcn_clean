@@ -57,6 +57,8 @@ def _validate(rows, arms, seeds, formal):
                  or set(arms) == {"speaker", "prototype", "margin", "gate", "utility", "full"}
                  or set(arms) == {"speaker", "prototype", "overlap", "static", "inertia", "relational", "full"}
                  or set(arms) == {"speaker", "prototype", "inertia", "plain", "change", "average", "stable", "joint", "full"}
+                 or set(arms) == {"speaker", "prototype", "inertia", "change", "cool", "delta", "steady",
+                                  "pooled", "bands", "split", "dual", "full"}
                  or set(arms) == {"speaker", "reference"}), "invalid arms")
     _require(seeds and all(type(s) is int and s >= 0 for s in seeds)
              and len(seeds) == len(set(seeds)), "invalid seeds")

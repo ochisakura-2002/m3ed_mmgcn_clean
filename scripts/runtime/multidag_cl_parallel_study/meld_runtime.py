@@ -182,7 +182,7 @@ def fit(mode, data, receipt, folder, *, pause_at=None):
 
 
 def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, training_step=None, on_commit=None,
-            expected_initial=None, on_step=None):
+            expected_initial=None, on_step=None, optimizer_step=None, record_dev=None):
     """Common paired optimizer, checkpoint and evaluation path."""
     plan = receipt["meld"]
     epochs, bs = plan["epochs"], plan["batch_size"]
@@ -230,14 +230,21 @@ def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, 
             loss.backward()
             norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["meld"]["gradient_clip"],
                                                   error_if_nonfinite=True)
-            optimizer.step()
+            if optimizer_step is None:
+                optimizer.step()
+            else:
+                per_epoch = math.ceil(len(data["train"]) / bs)
+                optimizer_step(optimizer, mode, (epoch - 1) * per_epoch + len(steps), per_epoch, detail)
             if on_step is not None:
                 per_epoch = math.ceil(len(data["train"]) / bs)
                 on_step(model, (epoch - 1) * per_epoch + len(steps), per_epoch)
             steps.append({"ids": [d["id"] for d in chunk], "loss": loss.item(), "gradient_norm": norm.item(), **detail})
         fit_score, _ = evaluate(model, data["train"], bs, device)
-        dev, _ = evaluate(model, data["dev"], bs, device)
+        dev, dev_rows = evaluate(model, data["dev"], bs, device)
         row = dict(epoch=epoch, fit=fit_score, dev=dev, steps=steps)
+        if record_dev is not None:
+            record_dev(row, mode, dev_rows, tiny)
+        del dev_rows
         history.append(row)
         if selected is None or selection(row) > selection(history[selected - 1]):
             selected = epoch

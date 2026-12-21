@@ -1,0 +1,152 @@
+schema: speaker_bands_v1
+seed: 2026
+reference: speaker
+train:
+- prototype
+- inertia
+- change
+- cool
+- delta
+- steady
+- pooled
+- bands
+- split
+- dual
+- full
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 706
+minimum_weighted_f1: 0.7157684455486505
+test: HOLD
+history: sqrt_strict_history_mass
+extra_parameters:
+  speaker: 0
+  prototype: 0
+  inertia: 360
+  change: 20480
+  cool: 0
+  delta: 20480
+  steady: 360
+  pooled: -1179648
+  bands: -1179648
+  split: -1179648
+  dual: 668406
+  full: 668406
+prototype:
+  temperature: 0.2
+  weight: 0.1
+  input: pre_graph_node
+decoder:
+  modes:
+  - inertia
+  - steady
+  previous: nearest_same
+  features:
+  - bias
+  - audio
+  - visual
+  - text
+  - interaction
+  posterior: detached_pre_correction_without_dropout
+  scale: 4.0
+  roles: same_only
+change:
+  modes:
+  - change
+  - delta
+  input:
+  - dt
+  - da
+  - dv
+  - text_da
+  - text_dv
+  target: interaction_block
+  projection:
+  - 320
+  - 64
+  init: zero
+  bound: tanh
+compact:
+  modes:
+  - pooled
+  - bands
+  - split
+  window: 2
+  source:
+  - same
+  - other
+  views:
+  - selected
+  - complement
+  reduction: mean_or_zero
+  control: pooled_stratified_midpoints
+  history: strict_prefix
+dual:
+  modes:
+  - dual
+  - full
+  probability:
+  - 0.5
+  - 0.5
+  ce:
+  - 0.5
+  - 0.25
+  - 0.25
+  heads:
+  - dense
+  - band
+  dropout: paired
+cooling:
+  paired_controls:
+    cool: prototype
+    delta: change
+    steady: inertia
+    split: bands
+    full: dual
+  after_epoch: 8
+  factor: 0.1
+stability:
+  consecutive: 3
+  tail: 5
+  fixed_window:
+  - 9
+  - 10
+  - 11
+overlap:
+  modes:
+  - inertia
+  - steady
+  class_weight: sqrt_batch_support
+  weight: 0.5
+meld:
+  modes:
+  - speaker
+  - prototype
+  - inertia
+  - change
+  - cool
+  - delta
+  - steady
+  - pooled
+  - bands
+  - split
+  - dual
+  - full
+  epochs: 20
+  batch_size: 32
+  extra_parameters:
+    speaker: 0
+    prototype: 0
+    inertia: 490
+    change: 20480
+    cool: 0
+    delta: 20480
+    steady: 490
+    pooled: -1179648
+    bands: -1179648
+    split: -1179648
+    dual: 668707
+    full: 668707
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

@@ -98,7 +98,7 @@ class MeldModel(nn.Module):
         h0 = torch.cat((*parts.values(), q), dim=-1)
         return h0, factors["T"], torch.cat((factors["A"], factors["V"]), dim=-1)
 
-    def forward(self, text, audio, visual, speakers, mask):
+    def forward(self, text, audio, visual, speakers, mask, *, return_current=False):
         if mask.dtype != torch.bool or speakers.dtype != torch.int64 or speakers.shape != mask.shape:
             raise TypeError("expected bool mask and int64 speaker IDs of shape [B,T]")
         if len({t.device for t in (text, audio, visual, speakers, mask)}) != 1:
@@ -116,6 +116,7 @@ class MeldModel(nn.Module):
         layers = self.graph_core(h0, speakers, mask)
         valid = mask[..., None]
         return {
+            **({"current": h0} if return_current else {}),
             "logits": self.classifier(torch.cat((h0, *layers), dim=-1)) * valid,
             "text_logits": self.auxiliary_heads["T"](text_factor) * valid,
             "av_logits": self.auxiliary_heads["AV"](av_factor) * valid,

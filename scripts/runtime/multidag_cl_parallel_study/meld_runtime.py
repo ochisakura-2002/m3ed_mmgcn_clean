@@ -181,7 +181,7 @@ def fit(mode, data, receipt, folder, *, pause_at=None):
     return fit_arm(mode, data, receipt, folder, model_type=MeldModel, loss_fn=objective, pause_at=pause_at)
 
 
-def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None):
+def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, training_step=None):
     """Common paired optimizer, checkpoint and evaluation path."""
     plan = receipt["meld"]
     epochs, bs = plan["epochs"], plan["batch_size"]
@@ -216,13 +216,18 @@ def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None):
         steps = []
         for chunk, args, labels in batches(data["train"], bs, device, epoch):
             optimizer.zero_grad(set_to_none=True)
-            loss = loss_fn(model(**args), labels, args)
+            detail = {}
+            if training_step is None:
+                loss = loss_fn(model(**args), labels, args)
+            else:
+                index = (epoch - 1) * math.ceil(len(data["train"]) / bs) + len(steps)
+                loss, detail = training_step(model, args, labels, mode, index)
             require(torch.isfinite(loss), "nonfinite MELD loss")
             loss.backward()
             norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["meld"]["gradient_clip"],
                                                   error_if_nonfinite=True)
             optimizer.step()
-            steps.append({"ids": [d["id"] for d in chunk], "loss": loss.item(), "gradient_norm": norm.item()})
+            steps.append({"ids": [d["id"] for d in chunk], "loss": loss.item(), "gradient_norm": norm.item(), **detail})
         fit_score, _ = evaluate(model, data["train"], bs, device)
         dev, _ = evaluate(model, data["dev"], bs, device)
         row = dict(epoch=epoch, fit=fit_score, dev=dev, steps=steps)

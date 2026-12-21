@@ -109,7 +109,7 @@ def reference(run, dev):
     return rows
 
 
-def qualify(trial, batch, signature, max_length):
+def qualify(trial, batch, signature, max_length, *, training_loss=None):
     device = trial.device
     cuda = device.type == "cuda"
     with torch.random.fork_rng(devices=[0] if cuda else []):
@@ -126,13 +126,16 @@ def qualify(trial, batch, signature, max_length):
             moments = [torch.zeros_like(p) for p in model.parameters() for _ in range(2)]
         inputs, labels = fixture(device, lengths=[max_length] * (16 if cuda else 2))
         inputs.pop("availability")
-        output = model(**inputs)
-        ce, _ = masked_cross_entropy(output.logits_ta, labels, output.mask)
-        losses, counts = objectives(output, labels, ce)
-        loss = losses["objective"]
-        if trial.trajectory == "transition":
-            pair, _ = transition_penalty(output.logits_ta, labels, inputs["speaker_ids_int"], output.mask)
-            loss = loss + WEIGHT * pair
+        if training_loss is not None:
+            loss, counts = training_loss(trial, inputs, labels)
+        else:
+            output = model(**inputs)
+            ce, _ = masked_cross_entropy(output.logits_ta, labels, output.mask)
+            losses, counts = objectives(output, labels, ce)
+            loss = losses["objective"]
+            if trial.trajectory == "transition":
+                pair, _ = transition_penalty(output.logits_ta, labels, inputs["speaker_ids_int"], output.mask)
+                loss = loss + WEIGHT * pair
         loss.backward()
         require(len(set(counts.values())) == 1 and torch.isfinite(loss)
                 and all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()),

@@ -120,6 +120,11 @@ class Routing(PairedRuntime):
                 "pre-update random stream differs")
         self.journal.intent(self.optimizer_steps + 1)
 
+    validate_update_row = staticmethod(check_step)
+
+    def _take_step(self, batch):
+        return self._transition_step(batch) if self.trajectory == "transition" else super().train_step(batch)
+
     def train_step(self, batch):
         i = self.optimizer_steps
         expected = self.batches[i]
@@ -128,9 +133,9 @@ class Routing(PairedRuntime):
                 and int(batch["attention_mask"].sum()) == expected["targets"]
                 and list(batch["attention_mask"].shape) == [len(expected["dialogue_ids"]), expected["max_length"]]
                 and rng_digest(self.device) == self.signatures[i][0], "unpaired training batch")
-        row = self._transition_step(batch) if self.trajectory == "transition" else super().train_step(batch)
+        row = self._take_step(batch)
         row.update(batch_sha256=order, ema_updates=0)
-        check_step(row, self.trajectory, expected, self.signatures[i], i)
+        self.validate_update_row(row, self.trajectory, expected, self.signatures[i], i)
         self.journal.applied(row)
         return row
 
@@ -143,7 +148,7 @@ class Routing(PairedRuntime):
                 "checkpoint identity, completion or random stream differs")
         self.model.set_extra_state(checkpoint["model_state_dict"]["_extra_state"])
         for i, row in enumerate(step for ep in checkpoint["history"] for step in ep["steps"]):
-            check_step(row, self.trajectory, self.batches[i], self.signatures[i], i)
+            self.validate_update_row(row, self.trajectory, self.batches[i], self.signatures[i], i)
         state = checkpoint["optimizer_state_dict"]
         parameters = list(self.model.parameters())
         require(state["param_groups"] == self.optimizer.state_dict()["param_groups"]

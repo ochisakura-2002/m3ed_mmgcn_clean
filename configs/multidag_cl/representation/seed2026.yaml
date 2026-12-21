@@ -1,0 +1,39 @@
+schema: representation_v1
+seed: 2026
+reference: speaker
+train:
+- mass
+- prototype
+- contrast
+- neutral
+- locked
+- joint
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 703
+minimum_weighted_f1: 0.7119825506567466
+test: HOLD
+readout: sqrt_strict_history_mass
+features: current_fused_before_propagation
+training:
+  weight: 0.1
+  temperature: 0.2
+  input_dropout: 0.2
+  neutral_negative_factor: 1.5
+  exclude_same_dialogue: true
+  prototype_stop_gradient: true
+  mask_scope: one_per_dialogue_modality_update
+meld:
+  modes:
+  - speaker
+  - mass
+  - prototype
+  - contrast
+  - neutral
+  - locked
+  - joint
+  epochs: 20
+  batch_size: 32
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

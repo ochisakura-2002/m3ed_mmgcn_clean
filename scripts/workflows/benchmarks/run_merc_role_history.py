@@ -41,6 +41,7 @@ class Study:
     prepare: Callable
     trial: Callable
     archive: object
+    date: str = DATE
 
     @staticmethod
     def initialization(receipt, mode):
@@ -66,7 +67,7 @@ def paths_for(args, study=ROLE_HISTORY):
         base = inside(args.synthetic_dir, tmp)
         require(base.parent == tmp and base.name.startswith(study.prefix) and not args.candidate_head,
                 f"use a fresh tmp/{study.prefix}* synthetic directory")
-    p = resolve_output_paths(output_base=base, experiment_date=DATE, experiment_group=study.group, batch_id=study.batch)
+    p = resolve_output_paths(output_base=base, experiment_date=study.date, experiment_group=study.group, batch_id=study.batch)
     for directory in (p.manifest_root, p.runs_root, p.launcher_log_root, p.analysis_root):
         inside(directory, base)
     return p

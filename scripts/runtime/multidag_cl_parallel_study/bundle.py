@@ -13,13 +13,13 @@ from .meld_runtime import data_for, digest, score, selection
 from .spec import ARMS, BATCH_SIZE, MELD_EPOCHS, MELD_META, MELD_MODES, PLAN, SEED
 
 
-def _candidates(best, tiny):
+def _candidates(best, tiny, *, arms=ARMS, plan=PLAN):
     base = best["speaker"]["by_seed"][str(SEED)]
     candidates = {}
-    for name in ARMS[1:]:
+    for name in arms[1:]:
         row = best[name]["by_seed"][str(SEED)]
-        passed = (row["correct"] >= PLAN["minimum_correct"]
-                  and row["weighted_f1"] >= PLAN["minimum_weighted_f1"])
+        passed = (row["correct"] >= plan["minimum_correct"]
+                  and row["weighted_f1"] >= plan["minimum_weighted_f1"])
         candidates[name] = dict(
             epoch=row["epoch"], correct=row["correct"], weighted_f1=row["weighted_f1"],
             delta_correct=row["correct"] - base["correct"],
@@ -29,10 +29,10 @@ def _candidates(best, tiny):
                 candidates=candidates)
 
 
-def _iemocap(receipt, runs, ledgers, rows):
+def _iemocap(receipt, runs, ledgers, rows, *, arms=ARMS, plan=PLAN):
     tiny = receipt["synthetic"]
-    trained = ARMS if tiny else PLAN["train"]
-    _check(_same(receipt["plan"], PLAN) and receipt["new"] == trained
+    trained = arms if tiny else plan["train"]
+    _check(_same(receipt["plan"], plan) and receipt["new"] == trained
            and set(runs) == set(ledgers) == set(trained)
            and (receipt["epochs"], receipt["steps_per_epoch"]) == ((2, 2) if tiny else (30, 7)),
            "invalid IEMOCAP plan or training budget")
@@ -44,12 +44,12 @@ def _iemocap(receipt, runs, ledgers, rows):
                and receipt["counts"] == {"train": [100, 4830], "dev": [20, 980]},
                "incorrect archived reference, population or source")
     for run in runs.values():
-        _check(run["experiment"]["protocol"] == PLAN["schema"]
+        _check(run["experiment"]["protocol"] == plan["schema"]
                and (run["parameter_count"], run["deployment_parameter_count"]) == (2326402, 2325238),
                "IEMOCAP experiment or parameter count mismatch")
-    analysis = paired_analysis(receipt, runs, ledgers, rows, arms=ARMS)
+    analysis = paired_analysis(receipt, runs, ledgers, rows, arms=arms)
     # The older helper's summary covers only arms[1]. Replace it in full.
-    result = _candidates(analysis["endpoints"]["Best"]["arms"], tiny)
+    result = _candidates(analysis["endpoints"]["Best"]["arms"], tiny, arms=arms, plan=plan)
     result["updates"] = analysis.pop("summary")["updates"]
     return analysis, result
 
@@ -100,14 +100,22 @@ def _meld(receipt, runs):
         _check(not tiny and (missing or mismatch) and runs == {}, "invalid MELD skip")
         return dict(plan, updates=0, modes={})
     _check(_same(plan, _meld_plan(tiny)) and set(runs) == set(MELD_MODES), "MELD plan or modes differ")
+    return check_meld_runs(receipt, runs, MELD_MODES)
+
+
+def check_meld_runs(receipt, runs, modes_to_check, *, archived_binding=None):
+    """Recompute scores and the full paired schedule, including reused controls."""
+    tiny, plan = receipt["synthetic"], receipt["meld"]
+    _check(set(runs) == set(modes_to_check), "MELD run set differs")
     initial = runs["speaker"]["identity"]["initial"]
     _check(re.fullmatch("[0-9a-f]{64}", initial), "invalid MELD initial parameter digest")
     schedule = _schedule(tiny, plan)
     updates = sum(map(len, schedule))
     modes, supports = {}, {}
-    for mode in MELD_MODES:
+    for mode in modes_to_check:
         run = runs[mode]
-        expected = dict(seed=SEED, binding=receipt["binding_sha256"], initial=initial, mode=mode)
+        binding = archived_binding if mode == "speaker" and archived_binding else receipt["binding_sha256"]
+        expected = dict(seed=SEED, binding=binding, initial=initial, mode=mode)
         history, reports = run["epochs"], run["endpoints"]
         _check(_same(run["identity"], expected) and (run["parameters"], run["deployed"]) == (2135985, 2134627)
                and len(history) == len(schedule) and run["updates"] == updates

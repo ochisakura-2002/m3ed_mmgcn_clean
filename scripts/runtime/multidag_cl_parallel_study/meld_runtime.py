@@ -178,6 +178,11 @@ def _committed(folder, identity):
 def fit(mode, data, receipt, folder, *, pause_at=None):
     """One arm per directory. After interruption replay only an uncommitted epoch."""
     require(mode in MELD_MODES, "unknown MELD graph")
+    return fit_arm(mode, data, receipt, folder, model_type=MeldModel, loss_fn=objective, pause_at=pause_at)
+
+
+def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None):
+    """Common paired optimizer, checkpoint and evaluation path."""
     plan = receipt["meld"]
     epochs, bs = plan["epochs"], plan["batch_size"]
     tiny = receipt["synthetic"]
@@ -188,8 +193,10 @@ def fit(mode, data, receipt, folder, *, pause_at=None):
     if not tiny:
         torch.cuda.empty_cache()
     seed_everything(device, SEED)
-    model = MeldModel(mode, seed=SEED).to(device)
+    model = model_type(mode, seed=SEED).to(device)
     identity = dict(mode=mode, seed=SEED, binding=receipt["binding_sha256"], initial=initial_hash(model))
+    require("initial" not in plan or plan["initial"] == identity["initial"],
+            "MELD initialization differs from preflight")
     optimizer = torch.optim.AdamW(model.parameters(), lr=PLAN["meld"]["lr"], weight_decay=0, eps=1e-6,
                                   foreach=False)
     history, best, selected = [], None, None
@@ -209,7 +216,7 @@ def fit(mode, data, receipt, folder, *, pause_at=None):
         steps = []
         for chunk, args, labels in batches(data["train"], bs, device, epoch):
             optimizer.zero_grad(set_to_none=True)
-            loss = objective(model(**args), labels, args)
+            loss = loss_fn(model(**args), labels, args)
             require(torch.isfinite(loss), "nonfinite MELD loss")
             loss.backward()
             norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["meld"]["gradient_clip"],

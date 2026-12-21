@@ -1,0 +1,18 @@
+schema: source_mass_v1
+seed: 2026
+reference: speaker
+train: [mass, prior]
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 703
+minimum_weighted_f1: 0.7119825506567467
+test: HOLD
+readout: sqrt_strict_history_mass
+train_prior_scale: 0.5
+meld:
+  modes: [speaker, mass, prior, balanced]
+  epochs: 20
+  batch_size: 32
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

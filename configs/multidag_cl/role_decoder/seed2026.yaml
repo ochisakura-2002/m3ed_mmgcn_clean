@@ -1,0 +1,75 @@
+schema: role_decoder_v1
+seed: 2026
+reference: speaker
+train:
+- prototype
+- overlap
+- static
+- inertia
+- relational
+- full
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 706
+minimum_weighted_f1: 0.7157684455486505
+test: HOLD
+history: sqrt_strict_history_mass
+extra_parameters:
+  speaker: 0
+  prototype: 0
+  overlap: 0
+  static: 360
+  inertia: 360
+  relational: 360
+  full: 360
+prototype:
+  temperature: 0.2
+  weight: 0.1
+  input: unconditioned
+decoder:
+  modes:
+  - static
+  - inertia
+  - relational
+  - full
+  previous: nearest_same_and_nearest_different
+  features:
+  - bias
+  - audio
+  - visual
+  - text
+  - interaction
+  posterior: detached_pre_correction_without_dropout
+  scale: 4.0
+  static: bias_only
+  inertia: same_only
+overlap:
+  modes:
+  - overlap
+  - static
+  - inertia
+  - full
+  class_weight: sqrt_batch_support
+  weight: 0.5
+meld:
+  modes:
+  - speaker
+  - prototype
+  - overlap
+  - static
+  - inertia
+  - relational
+  - full
+  epochs: 20
+  batch_size: 32
+  extra_parameters:
+    speaker: 0
+    prototype: 0
+    overlap: 0
+    static: 490
+    inertia: 490
+    relational: 490
+    full: 490
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

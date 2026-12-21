@@ -1,0 +1,108 @@
+schema: speaker_change_v1
+seed: 2026
+reference: speaker
+train:
+- prototype
+- inertia
+- plain
+- change
+- average
+- stable
+- joint
+- full
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 706
+minimum_weighted_f1: 0.7157684455486505
+test: HOLD
+history: sqrt_strict_history_mass
+extra_parameters:
+  speaker: 0
+  prototype: 0
+  inertia: 360
+  plain: 360
+  change: 20480
+  average: 0
+  stable: 360
+  joint: 20840
+  full: 20840
+prototype:
+  temperature: 0.2
+  weight: 0.1
+  input: pre_graph_node
+decoder:
+  modes:
+  - inertia
+  - plain
+  - stable
+  - joint
+  - full
+  previous: nearest_same
+  features:
+  - bias
+  - audio
+  - visual
+  - text
+  - interaction
+  posterior: detached_pre_correction_without_dropout
+  scale: 4.0
+  roles: same_only
+change:
+  modes:
+  - change
+  - joint
+  - full
+  input:
+  - dt
+  - da
+  - dv
+  - text_da
+  - text_dv
+  target: interaction_block
+  projection:
+  - 320
+  - 64
+  init: zero
+  bound: tanh
+moving_average:
+  modes:
+  - average
+  - stable
+  - full
+  half_life_epochs: 0.5
+  initial: first_update
+  inference_only: true
+overlap:
+  modes:
+  - inertia
+  - stable
+  - joint
+  - full
+  class_weight: sqrt_batch_support
+  weight: 0.5
+meld:
+  modes:
+  - speaker
+  - prototype
+  - inertia
+  - plain
+  - change
+  - average
+  - stable
+  - joint
+  - full
+  epochs: 20
+  batch_size: 32
+  extra_parameters:
+    speaker: 0
+    prototype: 0
+    inertia: 490
+    plain: 490
+    change: 20480
+    average: 0
+    stable: 490
+    joint: 20970
+    full: 20970
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

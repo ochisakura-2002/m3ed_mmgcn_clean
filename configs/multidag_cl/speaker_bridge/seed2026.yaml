@@ -1,0 +1,127 @@
+schema: speaker_bridge_v1
+seed: 2026
+reference: speaker
+train:
+- prototype
+- inertia
+- cool
+- delta
+- side
+- shared
+- shield
+- merge
+- guard
+- full
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 706
+minimum_weighted_f1: 0.7157684455486505
+test: HOLD
+history: sqrt_strict_history_mass
+prototype:
+  temperature: 0.2
+  weight: 0.1
+  input: pre_graph_node
+controls:
+- speaker
+- prototype
+- inertia
+- cool
+- delta
+extra_parameters:
+  speaker: 0
+  prototype: 0
+  inertia: 360
+  cool: 0
+  delta: 20480
+  side: 20480
+  shared: 20480
+  shield: 20480
+  merge: 2346882
+  guard: 2346882
+  full: 2346882
+change:
+  modes:
+  - delta
+  - side
+  - shared
+  - shield
+  - merge
+  - guard
+  - full
+  input:
+  - dt
+  - da
+  - dv
+  - text_da
+  - text_dv
+  target: interaction_block
+  projection:
+  - 320
+  - 64
+  init: zero
+  bound: tanh
+views:
+  modes:
+  - side
+  - shared
+  shared_loss:
+  - 0.5
+  - 0.5
+  side: detached_except_shift_ce
+  inference: half_post_tanh
+  dropout: paired
+pairing:
+  modes:
+  - merge
+  - guard
+  - full
+  branches:
+  - delta
+  - cool
+  clip: per_branch
+  inference: parameter_midpoint_with_zero_padded_change
+  output_average: audit_only
+anchor:
+  mode: full
+  start: 8
+  coefficient: 1/(epoch-7)
+  before: raw_midpoint
+cooling:
+  after_epoch: 8
+  lr: 5.0e-05
+  slow:
+  - shield
+  - guard
+  slow_factor: 0.14285714285714285
+stability:
+  consecutive: 3
+  tail: 5
+  fixed_window:
+  - 9
+  - 10
+  - 11
+meld:
+  modes:
+  - speaker
+  - prototype
+  - inertia
+  - cool
+  - delta
+  - shared
+  - merge
+  - full
+  epochs: 20
+  batch_size: 32
+  extra_parameters:
+    speaker: 0
+    prototype: 0
+    inertia: 490
+    cool: 0
+    delta: 20480
+    shared: 20480
+    merge: 2156465
+    full: 2156465
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

@@ -182,7 +182,7 @@ def fit(mode, data, receipt, folder, *, pause_at=None):
 
 
 def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, training_step=None, on_commit=None,
-            expected_initial=None, on_step=None, optimizer_step=None, record_dev=None):
+            expected_initial=None, on_step=None, optimizer_step=None, record_dev=None, clip_fn=None):
     """Common paired optimizer, checkpoint and evaluation path."""
     plan = receipt["meld"]
     epochs, bs = plan["epochs"], plan["batch_size"]
@@ -228,8 +228,11 @@ def fit_arm(mode, data, receipt, folder, *, model_type, loss_fn, pause_at=None, 
                 loss, detail = training_step(model, args, labels, mode, index)
             require(torch.isfinite(loss), "nonfinite MELD loss")
             loss.backward()
-            norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["meld"]["gradient_clip"],
-                                                  error_if_nonfinite=True)
+            if clip_fn is None:
+                norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["meld"]["gradient_clip"],
+                                                      error_if_nonfinite=True)
+            else:
+                norm = clip_fn(model, mode, detail)
             if optimizer_step is None:
                 optimizer.step()
             else:

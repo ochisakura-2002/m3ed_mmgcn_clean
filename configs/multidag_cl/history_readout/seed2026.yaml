@@ -1,0 +1,21 @@
+schema: history_readout_v1
+seed: 2026
+reference: speaker
+train: [mass, equal, fixed, agreement]
+epochs: 30
+steps_per_epoch: 7
+minimum_correct: 703
+minimum_weighted_f1: 0.7119825506567467
+test: HOLD
+readout:
+  constant: 0.75
+  cosine_scale: 0.25
+  eps: 1.0e-8
+  detach_cosine: true
+meld:
+  modes: [speaker, mass, equal, fixed, agreement]
+  epochs: 20
+  batch_size: 32
+  lr: 0.0005
+  auxiliary_weight: 0.1
+  gradient_clip: 5.0

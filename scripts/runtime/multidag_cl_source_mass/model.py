@@ -37,6 +37,9 @@ class DyadicMassTrack(TrackCore):
         self.initial_residual = original.initial_residual
         self.readouts = original.readouts
 
+    def allocate(self, own, other, current, masses, h0):
+        return _allocate(own, other, current, masses)
+
     def forward(self, h0, adjacency, relations, attention_mask, *, history_attenuation=None):
         if history_attenuation is not None:
             raise ValueError("source mass requires the original sentence kernel")
@@ -71,7 +74,7 @@ class DyadicMassTrack(TrackCore):
             own = torch.where(first[..., None], a, b)
             other = torch.where(first[..., None], b, a)
             masses = torch.where(first[..., None], strict, strict.flip(-1))
-            inputs = _allocate(own, other, d * h0, masses)
+            inputs = self.allocate(own, other, d * h0, masses, h0)
             states.append(readout(inputs) * valid)
         return tuple(states)
 
@@ -109,6 +112,9 @@ class MultipartyReadout(MultipartyTrack):
         self.readouts = original.readouts
         self.mode = mode
 
+    def allocate(self, own, other, current, masses, h0):
+        return _allocate(own, other, current, masses)
+
     def forward(self, h0, speakers, mask):
         adjacency = (mask[:, :, None] & mask[:, None, :]).tril(diagonal=-1)
         kernel = row_operator(adjacency, mask, self_terms=True)
@@ -136,7 +142,7 @@ class MultipartyReadout(MultipartyTrack):
             other_weights = weights * relations.different_speaker
             masses = torch.stack(((own_weights * adjacency).sum(-1), other_weights.sum(-1)), dim=-1)
             current = weights.diagonal(dim1=1, dim2=2).unsqueeze(-1) * h0
-            inputs = _allocate(torch.bmm(own_weights, h0), torch.bmm(other_weights, h0), current, masses)
+            inputs = self.allocate(torch.bmm(own_weights, h0), torch.bmm(other_weights, h0), current, masses, h0)
             states.append(readout(inputs) * mask[..., None])
         return tuple(states)
 

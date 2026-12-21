@@ -29,9 +29,9 @@ def _candidates(best, tiny, *, arms=ARMS, plan=PLAN):
                 candidates=candidates)
 
 
-def _iemocap(receipt, runs, ledgers, rows, *, arms=ARMS, plan=PLAN):
+def _iemocap(receipt, runs, ledgers, rows, *, arms=ARMS, plan=PLAN, archived=()):
     tiny = receipt["synthetic"]
-    trained = arms if tiny else plan["train"]
+    trained = arms if tiny else [arm for arm in plan["train"] if arm not in archived]
     _check(_same(receipt["plan"], plan) and receipt["new"] == trained
            and set(runs) == set(ledgers) == set(trained)
            and (receipt["epochs"], receipt["steps_per_epoch"]) == ((2, 2) if tiny else (30, 7)),
@@ -47,7 +47,7 @@ def _iemocap(receipt, runs, ledgers, rows, *, arms=ARMS, plan=PLAN):
         _check(run["experiment"]["protocol"] == plan["schema"]
                and (run["parameter_count"], run["deployment_parameter_count"]) == (2326402, 2325238),
                "IEMOCAP experiment or parameter count mismatch")
-    analysis = paired_analysis(receipt, runs, ledgers, rows, arms=arms)
+    analysis = paired_analysis(receipt, runs, ledgers, rows, arms=arms, archived=archived)
     # The older helper's summary covers only arms[1]. Replace it in full.
     result = _candidates(analysis["endpoints"]["Best"]["arms"], tiny, arms=arms, plan=plan)
     result["updates"] = analysis.pop("summary")["updates"]
@@ -107,6 +107,8 @@ def check_meld_runs(receipt, runs, modes_to_check, *, archived_binding=None):
     """Recompute scores and the full paired schedule, including reused controls."""
     tiny, plan = receipt["synthetic"], receipt["meld"]
     _check(set(runs) == set(modes_to_check), "MELD run set differs")
+    bindings = (archived_binding if isinstance(archived_binding, dict) else
+                {"speaker": archived_binding} if archived_binding else {})
     initial = runs["speaker"]["identity"]["initial"]
     _check(re.fullmatch("[0-9a-f]{64}", initial), "invalid MELD initial parameter digest")
     schedule = _schedule(tiny, plan)
@@ -114,7 +116,7 @@ def check_meld_runs(receipt, runs, modes_to_check, *, archived_binding=None):
     modes, supports = {}, {}
     for mode in modes_to_check:
         run = runs[mode]
-        binding = archived_binding if mode == "speaker" and archived_binding else receipt["binding_sha256"]
+        binding = bindings.get(mode, receipt["binding_sha256"])
         expected = dict(seed=SEED, binding=binding, initial=initial, mode=mode)
         history, reports = run["epochs"], run["endpoints"]
         _check(_same(run["identity"], expected) and (run["parameters"], run["deployed"]) == (2135985, 2134627)

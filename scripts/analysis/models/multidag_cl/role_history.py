@@ -51,6 +51,7 @@ def _validate(rows, arms, seeds, formal):
                  or set(arms) == {"speaker", "turn", "self_only", "original"}
                  or set(arms) == {"speaker", "recent", "product_dropout"}
                  or set(arms) == {"speaker", "mass", "prior"}
+                 or set(arms) == {"speaker", "mass", "equal", "fixed", "agreement"}
                  or set(arms) == {"speaker", "reference"}), "invalid arms")
     _require(seeds and all(type(s) is int and s >= 0 for s in seeds)
              and len(seeds) == len(set(seeds)), "invalid seeds")

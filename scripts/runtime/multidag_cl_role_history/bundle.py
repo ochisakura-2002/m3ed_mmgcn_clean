@@ -100,7 +100,7 @@ def _compute(receipt, runs, ledgers, rows):
     return paired_analysis(receipt, runs, ledgers, rows, arms=ARMS)
 
 
-def paired_analysis(receipt, runs, ledgers, rows, *, arms):
+def paired_analysis(receipt, runs, ledgers, rows, *, arms, archived=()):
     """Compare a registered candidate against the certified original speaker model."""
     _hold(receipt["hold"])
     synthetic = receipt["synthetic"]
@@ -110,17 +110,18 @@ def paired_analysis(receipt, runs, ledgers, rows, *, arms):
            and receipt["seed"] == SEED and receipt["arms"] == arms
            and re.fullmatch("[0-9a-f]{64}", receipt["binding_sha256"])
            and re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", receipt["head"]), "invalid experiment receipt")
-    trained = arms if synthetic else arms[1:]
+    trained = arms if synthetic else [arm for arm in arms[1:] if arm not in archived]
+    _check(trained and not (archived and synthetic), "invalid reference plan")
     _check(set(runs) == set(ledgers) == set(trained), "missing or unexpected trained trajectory")
     if not synthetic or "checks" in receipt:
         binding = {k: v for k, v in receipt.items() if k not in ("binding_sha256", "checks")}
         historical = [] if synthetic else [row for row in rows if row["arm"] == "speaker"]
         _check(receipt["binding_sha256"] == _identity(binding)
                and receipt["reference_sha256"] == _identity(historical)
-               and receipt["new"] == trained and receipt["initialization"] == runs[arms[1]]["initialization"],
+               and receipt["new"] == trained and receipt["initialization"] == runs[trained[0]]["initialization"],
                "preflight binding or historical reference mismatch")
     analysis = summarize(rows, arms, [SEED], formal=not synthetic)
-    reference = runs[arms[1]]
+    reference = runs[trained[0]]
     for a in trained:
         _check(runs[a]["initialization"] == reference["initialization"]
                and runs[a]["batch_pairing"] == reference["batch_pairing"], "unpaired training")

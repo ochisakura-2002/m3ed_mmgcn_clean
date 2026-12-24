@@ -1,0 +1,113 @@
+{
+  "schema": "merc_seed_study_v1",
+  "test": "HOLD",
+  "selection": [
+    "max_dev_weighted_f1",
+    "min_dev_cross_entropy",
+    "earliest"
+  ],
+  "optimizer": "AdamW",
+  "lr": 0.0005,
+  "lr_after_epoch8": 5e-05,
+  "gradient_clip": 5.0,
+  "eps": 1e-06,
+  "weight_decay": 0.0,
+  "dtype": "float32",
+  "iemocap": {
+    "epochs": 30,
+    "batch_size": 16,
+    "updates": 210,
+    "classes": 6
+  },
+  "meld": {
+    "epochs": 20,
+    "batch_size": 32,
+    "updates": 660,
+    "classes": 7
+  },
+  "train": [
+    "shared",
+    "adjacent",
+    "no_change",
+    "track_matched",
+    "multidag_matched",
+    "dialoguegcn_matched",
+    "uni_gru",
+    "utterance_mlp",
+    "no_tracks",
+    "no_balance",
+    "no_context",
+    "no_product",
+    "no_modulation",
+    "half_delta",
+    "single_delta",
+    "no_prototype",
+    "no_aux",
+    "hard_ce",
+    "adjacent_matched",
+    "multidag_aux",
+    "gru_aux"
+  ],
+  "no_test_selection": true,
+  "monitor": {
+    "dev_f1_drop_points": 3.0,
+    "epochs": 3
+  },
+  "clock": "dev batches, excluding data loading",
+  "seeds": [
+    42,
+    100,
+    2024,
+    2026,
+    3407
+  ],
+  "reference": "shared",
+  "design_seed": 2026,
+  "additional_seeds": [
+    42,
+    100,
+    2024,
+    3407
+  ],
+  "primary_controls": [
+    "no_change",
+    "adjacent"
+  ],
+  "additional_controls": [
+    "adjacent_matched",
+    "multidag_aux",
+    "gru_aux"
+  ],
+  "aggregation": "all five paired seeds; equal weights; sample SD",
+  "reuse": {
+    "seed": 2026,
+    "source": "outputs/20261222/merc_paper_validation/analysis/batches/paper_validation_2026/paper_validation_2026.zip",
+    "sha256": "8a022a948b97b48e04bbbd0a7f24ae9959b18be4edca8924a0fa8c7907cbab89",
+    "commit": "7780f5f646295110084cde6475a91af99c219112",
+    "modes": [
+      "shared",
+      "adjacent",
+      "no_change",
+      "track_matched",
+      "multidag_matched",
+      "dialoguegcn_matched",
+      "uni_gru",
+      "utterance_mlp",
+      "no_tracks",
+      "no_balance",
+      "no_context",
+      "no_product",
+      "no_modulation",
+      "half_delta",
+      "single_delta",
+      "no_prototype",
+      "no_aux",
+      "hard_ce"
+    ]
+  },
+  "updates_new": 75690,
+  "fits_new": 174,
+  "fits_total": 210,
+  "aux_weight": 0.1,
+  "keep_all_outcomes": true
+}

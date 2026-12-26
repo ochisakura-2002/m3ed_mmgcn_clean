@@ -1,0 +1,36 @@
+{
+  "schema": "merc_supplement_r29_v1",
+  "test": "HOLD",
+  "allow_combined_meld": false,
+  "seed_list": [
+    42,
+    100,
+    2024,
+    2026,
+    3407
+  ],
+  "replay": [
+    "shared",
+    "track_matched",
+    "multidag_matched",
+    "dialoguegcn_matched",
+    "uni_gru",
+    "utterance_mlp",
+    "no_tracks",
+    "no_balance"
+  ],
+  "train": [
+    "joint_same",
+    "joint_adjacent",
+    "last_hop",
+    "mmgcn_prefix"
+  ],
+  "r19_sha256": "8e06564ec1f78734eec36d23507966c4b395e9a20af63bcde7ffc027836cbed0",
+  "schedule": "configs/multidag_cl/seed_study/paired.json",
+  "registered_fits": 40,
+  "registered_updates": 17400,
+  "scope": "Train/Dev only; exploratory; no checkpoint reselection during replay",
+  "new_control": "mmgcn_prefix: independent prefix adaptation, no external code; plain CE",
+  "trase": "literature only: implementation and usage terms not verified",
+  "return_details": false
+}

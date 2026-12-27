@@ -1,0 +1,94 @@
+{
+  "schema": "meld_shared_r30_v1",
+  "dataset": "meld",
+  "test": "HOLD",
+  "allow_combined_meld": false,
+  "initialization": "fresh_shared_per_seed",
+  "screen_seeds": [
+    2026,
+    42
+  ],
+  "confirm_seeds": [
+    100,
+    2024,
+    3407
+  ],
+  "top_k": 2,
+  "selection": [
+    "max_dev_weighted_f1",
+    "min_dev_cross_entropy",
+    "earliest_epoch"
+  ],
+  "rank": [
+    "max_mean_dev_weighted_f1",
+    "min_mean_dev_cross_entropy",
+    "arm_name"
+  ],
+  "epochs": 20,
+  "updates_per_epoch": 33,
+  "batch_size": 32,
+  "optimizer": "AdamW",
+  "eps": 0.000001,
+  "clip": 5,
+  "dtype": "float32",
+  "fits": 25,
+  "updates": 16500,
+  "arms": {
+    "baseline": {
+      "lr": 0.0005,
+      "tail": 0.00005,
+      "decay_after": 8,
+      "dropout": 0.4,
+      "weight_decay": 0
+    },
+    "lr_low": {
+      "lr": 0.00035,
+      "tail": 0.00005,
+      "decay_after": 8,
+      "dropout": 0.4,
+      "weight_decay": 0
+    },
+    "lr_high": {
+      "lr": 0.00065,
+      "tail": 0.00005,
+      "decay_after": 8,
+      "dropout": 0.4,
+      "weight_decay": 0
+    },
+    "tail_high": {
+      "lr": 0.0005,
+      "tail": 0.0001,
+      "decay_after": 8,
+      "dropout": 0.4,
+      "weight_decay": 0
+    },
+    "decay_late": {
+      "lr": 0.0005,
+      "tail": 0.00005,
+      "decay_after": 12,
+      "dropout": 0.4,
+      "weight_decay": 0
+    },
+    "drop_low": {
+      "lr": 0.0005,
+      "tail": 0.00005,
+      "decay_after": 8,
+      "dropout": 0.3,
+      "weight_decay": 0
+    },
+    "drop_high": {
+      "lr": 0.0005,
+      "tail": 0.00005,
+      "decay_after": 8,
+      "dropout": 0.5,
+      "weight_decay": 0
+    },
+    "wd": {
+      "lr": 0.0005,
+      "tail": 0.00005,
+      "decay_after": 8,
+      "dropout": 0.4,
+      "weight_decay": 0.05
+    }
+  }
+}

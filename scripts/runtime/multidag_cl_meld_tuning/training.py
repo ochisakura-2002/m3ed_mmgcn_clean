@@ -1,0 +1,205 @@
+"""MELD-only paired fits from the R19 shared initialization. Frozen weights are never training inputs."""
+
+import gc
+import json
+from math import isfinite
+from time import perf_counter
+
+import torch
+
+from scripts.analysis.models.multidag_cl.pairwise_preflight_inputs import validate_hold
+from scripts.runtime.multidag_cl_paper_validation import engine as checkpoint, training as validation
+from scripts.runtime.multidag_cl_parallel_study import meld_runtime as mr
+from scripts.runtime.multidag_cl_r3_screen.evidence import durable_json, inside, require
+from scripts.runtime.multidag_cl_r3_screen.runtime import rng_digest
+from scripts.runtime.multidag_cl_role_history.evidence import check_bound_sources
+from scripts.runtime.multidag_cl_seed_study import engine, models, training as study
+from scripts.runtime.multidag_cl_seed_study.spec import PLAN, SEEDS
+from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
+from scripts.runtime.multidag_cl_ta_v0.training import seed_everything
+
+BASELINE = dict(lr=PLAN["lr"], tail=PLAN["lr_after_epoch8"], decay_after=8,
+                dropout=0.4, weight_decay=PLAN["weight_decay"])
+
+
+def _job(rec, mode, seed):
+    validate_hold(rec["hold"])
+    require(rec["binding_sha256"] == mr.digest({k: v for k, v in rec.items() if k != "binding_sha256"}),
+            "tuning receipt changed")
+    info = rec["meld"]
+    arms = rec["r30"]["arms"]
+    require(rec["plan"] == PLAN and arms["baseline"] == BASELINE and mode in arms
+            and type(seed) is int and seed in SEEDS and seed in rec["seed_list"]
+            and str(seed) in rec["streams"], "unregistered MELD job or baseline drift")
+    hp = arms[mode]
+    require(hp.keys() == BASELINE.keys() and all(type(v) in (int, float) and isfinite(v) for v in hp.values())
+            and 0 < hp["lr"] and 0 < hp["tail"] and 0 <= hp["dropout"] < 1 and hp["weight_decay"] >= 0
+            and type(hp["decay_after"]) is int and 1 <= hp["decay_after"] <= PLAN["meld"]["epochs"],
+            "invalid tuning parameters")
+    require(rec["synthetic"] is True or
+            (rec["synthetic"] is False and rec["supplement_inputs"]["stage"] == "meld"
+             and rec["supplement_inputs"]["meld"]["status"] == "PROJECTION"
+             and info["batch_size"] == PLAN["meld"]["batch_size"] and info["epochs"] == PLAN["meld"]["epochs"]
+             and info["steps"] * info["epochs"] == PLAN["meld"]["updates"]),
+            "expected a verified MELD projection and paired training budget")
+    key = dict(dataset="meld", mode=mode, binding=rec["binding_sha256"],
+               initial=info["initial"][str(seed)]["shared"], seed=seed)
+    return key, hp
+
+
+def build(rec, mode, seed):
+    """Only the training head's dropout probability can vary. Check its location before changing it."""
+    key, hp = _job(rec, mode, seed)
+    model = models.build("shared", True, seed)
+    dropout = model.classifier[4]
+    require(isinstance(dropout, torch.nn.Dropout) and dropout.p == BASELINE["dropout"],
+            "unexpected shared classifier")
+    dropout.p = hp["dropout"]
+    require(mr.initial_hash(model) == key["initial"] and
+            sum(p.numel() for p in model.parameters()) == rec["meld"]["sizes"]["shared"],
+            "shared initialization or size changed")
+    return model
+
+
+def _rate(hp, epoch):
+    return hp["lr"] if epoch <= hp["decay_after"] else hp["tail"]
+
+
+def _epoch(model, optimizer, data, rec, epoch, device, seed, hp):
+    # Keep the R19 sampler, objective, per-epoch seeds and independent Dev pass.
+    # R19's train_epoch itself unconditionally resets lr to the historical schedule.
+    seed_everything(device, seed + epoch)
+    lr = _rate(hp, epoch)
+    for group in optimizer.param_groups:
+        group["lr"] = lr
+    model.train()
+    info = rec["meld"]
+    steps = []
+    gpu = device.type == "cuda"
+    if gpu:
+        torch.cuda.reset_peak_memory_stats(device)
+        torch.cuda.synchronize(device)
+    start = perf_counter()
+    for ids, args, labels in study._training_batches("meld", data, rec, device, epoch, seed):
+        index = (epoch - 1) * info["steps"] + len(steps)
+        before = rng_digest(device)
+        optimizer.zero_grad(set_to_none=True)
+        loss = models.objective(model, "shared", args, labels, True, index)
+        require(torch.isfinite(loss), "nonfinite MELD objective")
+        loss.backward()
+        norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["gradient_clip"], error_if_nonfinite=True)
+        optimizer.step()
+        after = rng_digest(device)
+        steps.append(dict(batch=mr.digest(ids), targets=int(labels.ge(0).sum()), loss=float(loss.detach()),
+                          grad_norm=float(norm), rng_in=before, rng_out=after))
+    require(len(steps) == info["steps"] and sum(x["targets"] for x in steps) == info["counts"]["train"][1],
+            "MELD training coverage mismatch")
+    if gpu:
+        torch.cuda.synchronize(device)
+    seconds = perf_counter() - start
+    fit, _ = validation.evaluate(model, "meld", data, rec, device, "train")
+    dev, scores = validation.evaluate(model, "meld", data, rec, device)
+    peak = torch.cuda.max_memory_reserved(device) if gpu else 0
+    return dict(epoch=epoch, lr=lr, steps=steps, seconds=seconds, reserved_bytes=peak,
+                fit=fit, dev=dev, predicted=torch.tensor(scores).argmax(1).tolist()), scores
+
+
+def _validate(result, info, key, hp):
+    history = result["history"]
+    require(result["identity"] == key and len(history) == info["epochs"] and
+            result["selected"] == max(history, key=mr.selection)["epoch"], "incomplete or mismatched run")
+    targets = [row[3] for row in info["dev_keys"]]
+    classes = PLAN["meld"]["classes"]
+    n = info["counts"]["train"][1]
+    for epoch, row in enumerate(history, 1):
+        pred = row["predicted"]
+        require(row["epoch"] == epoch and row["lr"] == _rate(hp, epoch) and len(row["steps"]) == info["steps"]
+                and sum(step["targets"] for step in row["steps"]) == n == row["fit"]["n"]
+                and len(pred) == len(targets) == row["dev"]["n"] == info["counts"]["dev"][1],
+                "invalid MELD epoch coverage or learning rate")
+        require(all(type(p) is int and 0 <= p < classes for p in pred), "invalid predicted class")
+        conf = torch.bincount(torch.tensor(targets) * classes + torch.tensor(pred),
+                              minlength=classes**2).view(classes, classes)
+        require(conf.tolist() == row["dev"]["confusion"] and int(conf.trace()) == row["dev"]["correct"],
+                "MELD confusion mismatch")
+    for epoch, name in ((result["selected"], "best"), (len(history), "last")):
+        row = history[epoch-1]
+        require(validation.metrics(targets, result[name], classes) == row["dev"]
+                and [x.index(max(x)) for x in result[name]] == row["predicted"], "MELD endpoint mismatch")
+    return result
+
+
+def read_result(folder, rec, mode, seed):
+    key, hp = _job(rec, mode, seed)
+    ck = mr._committed(folder, key)
+    require(ck is not None and len(ck["history"]) == rec["meld"]["epochs"], "missing final checkpoint")
+    result = json.loads(inside(folder / "result.json", folder).read_bytes())
+    path = inside(folder / "best.pt", folder)
+    require(ck["history"] == result["history"] and ck["best_epoch"] == result["selected"]
+            and ck["best_scores"] == result["best"] and ck["last_scores"] == result["last"]
+            and ck["warnings"] == result["warnings"] and result["best_sha256"] == sha256_file(path),
+            "result differs from committed run")
+    actual = torch.load(path, map_location="cpu", weights_only=True)
+    require(actual.keys() == ck["best_model"].keys()
+            and all(torch.equal(v, ck["best_model"][k]) for k, v in actual.items()), "best model changed")
+    return _validate(result, rec["meld"], key, hp)
+
+
+def fit(folder, mode, seed, data, rec, device, stream, *, pause=None):
+    """Resume only within a matching arm, seed and receipt, at its last committed epoch."""
+    key, hp = _job(rec, mode, seed)
+    tiny = rec["synthetic"]
+    require(set(data) == {"train", "dev"} and (tiny or (device.type == "cuda" and pause is None)),
+            "invalid MELD splits, device or pause")
+    check_bound_sources(rec)
+    folder.mkdir(parents=True, exist_ok=True)
+    if inside(folder / "result.json", folder).exists():
+        return read_result(folder, rec, mode, seed)
+    gc.collect()
+    if not tiny:
+        torch.cuda.empty_cache()
+    seed_everything(device, seed)
+    model = build(rec, mode, seed).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=hp["lr"], weight_decay=hp["weight_decay"],
+                                  eps=PLAN["eps"], foreach=False)
+    checkpoint.restore(stream, device)
+    history, selected, best, warnings = [], 0, None, {}
+    ck = mr._committed(folder, key)
+    if ck:
+        model.load_state_dict(ck["model"], strict=True)
+        optimizer.load_state_dict(ck["optimizer"])
+        history, selected, warnings = ck["history"], ck["best_epoch"], ck["warnings"]
+        best, chosen, scores = ck["best_model"], ck["best_scores"], ck["last_scores"]
+        require(0 < len(history) <= rec["meld"]["epochs"] and all(
+            g["lr"] == _rate(hp, len(history)) and g["weight_decay"] == hp["weight_decay"]
+            and g["eps"] == PLAN["eps"] and g["foreach"] is False for g in optimizer.param_groups),
+            "checkpoint budget or optimizer mismatch")
+        checkpoint.restore(ck["rng"], device)
+        del ck
+    for epoch in range(len(history)+1, rec["meld"]["epochs"]+1):
+        row, scores = _epoch(model, optimizer, data, rec, epoch, device, seed, hp)
+        history.append(row)
+        if not selected or mr.selection(row) > mr.selection(history[selected-1]):
+            selected, best, chosen = epoch, checkpoint.best_state(model), scores
+        alerts = engine.progress(folder, "meld", mode, epoch, history, rec, selected, seed, None)
+        if alerts:
+            warnings[str(epoch)] = alerts
+        ck = dict(identity=key, history=history, optimizer=optimizer.state_dict(), model=model.state_dict(),
+                  best_epoch=selected, best_model=best, best_scores=chosen, last_scores=scores, warnings=warnings,
+                  rng=checkpoint.rng(device))
+        checkpoint.commit(folder, key, ck)
+        del ck
+        if pause == epoch:
+            return None
+    check_bound_sources(rec)
+    path = inside(folder / "best.pt", folder)
+    sha = mr._save(path, best)
+    model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)
+    deploy = model.eval().deployment().to(device).eval()
+    _, replay = validation.evaluate(deploy, "meld", data, rec, device)
+    require(replay == chosen, "selected MELD deployment does not reproduce Dev logits")
+    result = dict(identity=key, history=history, selected=selected, best=chosen, last=scores,
+                  best_sha256=sha, warnings=warnings)
+    _validate(result, rec["meld"], key, hp)
+    durable_json(inside(folder / "result.json", folder), result)
+    return result

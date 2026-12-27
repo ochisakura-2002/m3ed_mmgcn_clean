@@ -27,7 +27,8 @@ PARENT = Path(WORKSTREAMS["multidag"]["ubuntu"])
 ENTRY = "scripts/workflows/benchmarks/meld_tuning.sh"
 RUNNER = "scripts/workflows/benchmarks/run_merc_meld_tuning.py"
 CONFIG = "configs/multidag_cl/meld_tuning/plan.json"
-PLAN_SHA = "f1d1c83aedeae3882052783bd2b0840ec8f508d1726fd713c7c28e14ecf70664"
+PLAN_SHA = "898694fdef6b768856b6cea9bd880c696094daf15f428ed73108ab989ef1ec86"
+PROJECTION_SHA = "984d798e1a622b73549dc2131fd34c954559b08ee2395678f4891af987025159"
 FROZEN = "0eec4b9538fe144c57d39e294db9406e81706aefda603a2aed0a78b4c75ad4b7"
 
 
@@ -107,7 +108,8 @@ def prepare(tiny, root, projection_sha):
     plan = recipe(tiny)
     if not tiny:
         manifest = inside(ROOT / inputs.MELD_PROJECTION / "manifest.json", PARENT.parent)
-        require(manifest.is_file() and manifest.stat().st_size <= 16384 and sha256_file(manifest) == projection_sha,
+        require(manifest.is_file() and manifest.stat().st_size <= 16384
+                and sha256_file(manifest) == projection_sha == PROJECTION_SHA,
                 "missing MELD Train/Dev projection or unapproved manifest SHA256")
         frozen = stage()
     rec, data, opts = inputs.prepare(tiny, root, replay.ARCHIVE, dataset="meld")

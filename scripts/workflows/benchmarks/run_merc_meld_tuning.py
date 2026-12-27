@@ -30,7 +30,7 @@ def paths_for(args):
         require(base.parent == ROOT / "tmp" and base.name.startswith("r30_synthetic_")
                 and not args.candidate_head and not args.projection_sha, "bad synthetic directory")
     paths = resolve_output_paths(output_base=base, experiment_date="20261227",
-                                 experiment_group="merc_meld_tuning", batch_id="r30_meld")
+                                 experiment_group="merc_meld_tuning_24", batch_id="r30_meld_24")
     for path in (paths.runs_root, paths.manifest_root, paths.analysis_root):
         inside(path, base)
     return paths

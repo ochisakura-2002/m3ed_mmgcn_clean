@@ -11,8 +11,9 @@ PLAN_SHA = "cb66f2e35cc4b69d82a79b44731bd6a9d7b14130a93020a7d43a80b27a111a8e"
 
 
 def plan_of(rec):
-    require(("r30" in rec) != ("r31" in rec), "expected exactly one MELD plan")
-    return rec["r31"] if "r31" in rec else rec["r30"]
+    keys = [k for k in ("r30", "r31", "r32") if k in rec]
+    require(len(keys) == 1, "expected exactly one MELD plan")
+    return rec[keys[0]]
 
 
 def _spec():

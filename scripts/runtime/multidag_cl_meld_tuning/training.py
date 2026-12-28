@@ -18,7 +18,7 @@ from scripts.runtime.multidag_cl_seed_study.spec import PLAN, SEEDS
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
 from scripts.runtime.multidag_cl_ta_v0.training import seed_everything
 
-from . import r31, variants
+from . import r31, r32, variants
 
 BASELINE = dict(lr=PLAN["lr"], tail=PLAN["lr_after_epoch8"], decay_after=8,
                 dropout=0.4, weight_decay=PLAN["weight_decay"])
@@ -31,7 +31,11 @@ def _job(rec, mode, seed):
     info = rec["meld"]
     arms = r31.plan_of(rec)["arms"]
     base = BASELINE
-    if "r31" in rec:
+    if "r32" in rec:
+        w30 = dict(BASELINE, lr=.00035, beta=.30, mix=0.)
+        base = dict(w30, delay=0, late_beta=.30)
+        require(arms == r32.arms_for(w30, rec["synthetic"]), "R32 intervention drift")
+    elif "r31" in rec:
         base = dict(BASELINE, lr=.00035, beta=0., mix=0.)
         require(arms == r31.arms_for(dict(BASELINE, lr=.00035)), "R31 intervention drift")
     require(rec["plan"] == PLAN and arms["baseline"] == base and mode in arms
@@ -56,7 +60,7 @@ def _job(rec, mode, seed):
 def build(rec, mode, seed):
     """Require the original initialization and parameter count in every arm."""
     key, hp = _job(rec, mode, seed)
-    model = variants.build(seed, hp["mix"]) if "r31" in rec else models.build("shared", True, seed)
+    model = variants.build(seed, hp["mix"]) if "mix" in hp else models.build("shared", True, seed)
     dropout = model.classifier[4]
     require(isinstance(dropout, torch.nn.Dropout) and dropout.p == BASELINE["dropout"],
             "unexpected shared classifier")
@@ -68,6 +72,8 @@ def build(rec, mode, seed):
 
 
 def objective_for(rec, hp, model, args, labels, index):
+    if "r32" in rec:
+        return r32.objective(rec, hp, model, args, labels, index)
     if "r31" in rec:
         return variants.objective(model, args, labels, index, hp["beta"], rec["meld_train_counts"])
     return models.objective(model, "shared", args, labels, True, index)

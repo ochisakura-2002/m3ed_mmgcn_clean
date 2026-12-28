@@ -1,0 +1,22 @@
+schema: r37_np_review_v1
+plan_date: "2026-12-28"
+request_sha256: 48764ecee52b9d633feef440841f69639fe0f06c7276ba985a6a36d95b8bd8b3
+history_keys_epochs_sha256: 3d07775a845653a5246c006d79dfb7fc87599da83e2b58c386244e77c49aa6d2
+historical_cells: 220
+seeds: [42, 100, 2024, 2026, 3407]
+train: [iemocap]
+historical_dev: [iemocap, meld]
+parent: no_prototype
+prototype_weight: 0
+inference_alpha: 0.5
+modes: [np_adjacent, np_adjacent_matched, np_no_tracks, np_last_hop, np_no_balance, np_no_change]
+epochs: 30
+updates_per_fit: 210
+max_fits: 30
+max_updates: 6300
+selection: [max_dev_weighted_f1, min_dev_cross_entropy, earliest_epoch]
+joint_reps: 20000
+replay_per_seed: 88
+timing: true
+test: HOLD
+allow_combined_meld: false

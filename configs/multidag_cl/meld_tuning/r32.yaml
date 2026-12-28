@@ -1,0 +1,36 @@
+# R32 inherits R31 W30 unless an override is explicitly listed.
+schema: meld_refine_r32_v1
+control: R31_W30
+top_k: 3
+fits: 38
+updates: 25080
+arms:
+  baseline: {}
+  W20: {beta: 0.20, late_beta: 0.20}
+  W25: {beta: 0.25, late_beta: 0.25}
+  W275: {beta: 0.275, late_beta: 0.275}
+  W325: {beta: 0.325, late_beta: 0.325}
+  W35: {beta: 0.35, late_beta: 0.35}
+  W40: {beta: 0.40, late_beta: 0.40}
+  W30_after3: {delay: 3}
+  W30_after8: {delay: 8}
+  W30_then15: {late_beta: 0.15}
+  W30_M25: {mix: 0.25}
+  W30_M50: {mix: 0.50}
+  W30_lr45: {lr: 0.00045}
+control_reference:
+  "2026":
+    epoch: 17
+    weight_sha256: "fd8654f7b1df720e071838c5b1ba9ec07600f7704592ae1b6db1ad23b81c7da2"
+  "42":
+    epoch: 14
+    weight_sha256: "89a15aaff98d7d2d5e5e2982bbb21c6cd1f19f9c40fbc80f15cc74acc2e99839"
+  "100":
+    epoch: 18
+    weight_sha256: "6f5f4dfbbca739eaffb2c461419f9dac85d671c2563756aca573ead738eeb9aa"
+  "2024":
+    epoch: 16
+    weight_sha256: "16563109c5a46053aaabd16d450a68aaa598faae8b9096f1acd1c75bca646d98"
+  "3407":
+    epoch: 13
+    weight_sha256: "2c334d6fb9f2b2d4dc8f7f5f63b27131c22cb21cf63559e9d1c866a6ea4afcec"

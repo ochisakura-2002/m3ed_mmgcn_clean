@@ -18,7 +18,7 @@ from scripts.runtime.multidag_cl_role_history.evidence import bound_inventory, c
 from scripts.runtime.multidag_cl_seed_study.spec import SEEDS
 from scripts.runtime.multidag_cl_supplement import inputs, replay
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
-from . import r31, training
+from . import r31, r32, training
 
 BASE = "5b5b7f07d5ea78eab8b8db60f73914d4971c1f2c"
 BRANCH = "feat/multidag-meld-r30"
@@ -26,6 +26,8 @@ PARENT = Path(WORKSTREAMS["multidag"]["ubuntu"])
 ENTRY = "scripts/workflows/benchmarks/meld_tuning.sh"
 RUNNER = "scripts/workflows/benchmarks/run_merc_meld_tuning.py"
 CONFIG = "configs/multidag_cl/meld_tuning/plan.json"
+R37_CONFIG = "configs/multidag_cl/r37/plan.yaml"
+R37_RUNNER = "scripts/workflows/benchmarks/run_merc_r37.py"
 PLAN_SHA = "898694fdef6b768856b6cea9bd880c696094daf15f428ed73108ab989ef1ec86"
 PROJECTION_SHA = "984d798e1a622b73549dc2131fd34c954559b08ee2395678f4891af987025159"
 FROZEN = "0eec4b9538fe144c57d39e294db9406e81706aefda603a2aed0a78b4c75ad4b7"
@@ -49,17 +51,22 @@ def guard(head):
     git("merge-base", "--is-ancestor", BASE, head)
     additions = git("diff", "--name-status", BASE, head).decode().splitlines()
     prefixes = ("scripts/runtime/multidag_cl_meld_tuning/", "tests/models/multidag_cl/meld_tuning/")
-    require(additions and all(line.startswith("A\t") and (line[2:] in (CONFIG, ENTRY, RUNNER, r31.CONFIG, r31.ENTRY)
-            or line[2:].startswith(prefixes)) for line in additions), "unexpected changes from baseline")
+    prefixes += ("scripts/runtime/multidag_cl_r37/", "tests/models/multidag_cl/r37/")
+    allowed = {CONFIG, ENTRY, RUNNER, r31.CONFIG, r31.ENTRY, r32.CONFIG, r32.ENTRY, R37_CONFIG, R37_RUNNER}
+    require(additions and all(line.startswith("A\t") and (line[2:] in allowed or line[2:].startswith(prefixes))
+                              for line in additions), "unexpected changes from baseline")
     require(not git("status", "--porcelain=v1", "--untracked-files=normal") and git_head() == head,
             "R30 working tree changed")
 
 
-def recipe(tiny, *, local=False):
+def recipe(tiny, *, local=False, refine=False):
     plan = json.loads((ROOT / CONFIG).read_bytes())
     require(mr.digest(plan) == PLAN_SHA and not plan["allow_combined_meld"] and plan["test"] == "HOLD"
             and plan["arms"]["baseline"] == training.BASELINE and
             sorted(plan["screen_seeds"] + plan["confirm_seeds"]) == list(SEEDS), "R30 plan drift")
+    require(not (refine and local), "choose just one experiment")
+    if refine:
+        return r32.recipe(plan, tiny)
     if local:
         return r31.recipe(plan, tiny)
     if tiny:
@@ -105,8 +112,8 @@ def stage():
     return frozen
 
 
-def prepare(tiny, root, projection_sha, *, local=False):
-    plan = recipe(tiny, local=local)
+def prepare(tiny, root, projection_sha, *, local=False, refine=False):
+    plan = recipe(tiny, local=local, refine=refine)
     if not tiny:
         manifest = inside(ROOT / inputs.MELD_PROJECTION / "manifest.json", PARENT.parent)
         require(manifest.is_file() and manifest.stat().st_size <= 16384
@@ -121,10 +128,12 @@ def prepare(tiny, root, projection_sha, *, local=False):
             and rec["meld"]["epochs"] == plan["epochs"] and rec["meld"]["batch_size"] == plan["batch_size"]
             and rec["seed_list"] == sorted(plan["screen_seeds"] + plan["confirm_seeds"]), "budget mismatch")
     extra = {CONFIG, ENTRY, RUNNER, freeze.CONFIG}
-    if local:
+    if refine:
+        extra.update((r32.CONFIG, r32.ENTRY))
+    if local or refine:
         extra.update((r31.CONFIG, r31.ENTRY))
         rec["meld_train_counts"] = r31.train_counts(data["meld"]["train"], rec["meld"], tiny)
-    rec["r31" if local else "r30"] = plan
+    rec["r32" if refine else "r31" if local else "r30"] = plan
     paths = sorted(set(rec["sources"]) | extra)
     files, generated = bound_inventory(tiny, paths)
     parent = rec.pop("binding_sha256")

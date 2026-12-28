@@ -59,6 +59,11 @@ def objective(model, args, labels, index, beta, counts):
         return models.objective(model, "shared", args, labels, True, index)
     if isinstance(model, _MixedMeld):
         raise ValueError("R31 does not combine weighting and mixed interactions")
+    return weighted_main(model, args, labels, index, beta, counts)
+
+
+def weighted_main(model, args, labels, index, beta, counts):
+    """Shared computation for the registered R31 and R32 weighted losses."""
     if (not isinstance(counts, (tuple, list)) or len(counts) != 7
             or any(type(n) is not int or n < 0 for n in counts) or not sum(counts)):
         raise ValueError("expected seven nonnegative Train class counts with positive total")

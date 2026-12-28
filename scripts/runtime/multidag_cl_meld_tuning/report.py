@@ -180,7 +180,7 @@ def collect(target, rec, checks, state, results):
     require(counts["fits"] == plan["fits"] and counts["updates"] == plan["updates"],
             "run or update budget differs from plan")
     files["report.json"] = bundle.as_json(dict(
-        schema="r31_meld_dev_v1" if "r31" in rec else "r30_meld_dev_v1",
+        schema="r32_meld_dev_v1" if "r32" in rec else "r31_meld_dev_v1" if "r31" in rec else "r30_meld_dev_v1",
         hold=rec["hold"], head=rec["head"], binding=rec["binding_sha256"],
         inputs=rec["supplement_inputs"], sample_counts=info["counts"], batch_size=info["batch_size"],
         counts=counts, finalists=finalists, exploratory=True, plan_sha256=sha256(files["plan.json"]).hexdigest(),
@@ -204,5 +204,11 @@ def collect(target, rec, checks, state, results):
             "R31 baseline = R30 lr_low retrained per seed. All other settings inherit lr_low.\n"
             "W15/W30 weight both main training CEs using Train counts only. "
             "M25/M50 interpolate product and scaled sum only for visible pairs.\n"
+        ).encode()
+    if "r32" in rec:
+        files["readme.txt"] += (
+            "R32 baseline = R31 W30 retrained per seed. No change to ordinary Dev CE.\n"
+            "Main loss weights use Train counts to the power minus beta. delay means unweighted initial epochs.\n"
+            "late_beta begins at E9. mix is the additive fraction for visible TA and TV interactions.\n"
         ).encode()
     return bundle.seal(target, files)

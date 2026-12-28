@@ -1,4 +1,4 @@
-"""R30 MELD Train/Dev summaries. Never archive per-turn data, slots or raw receipts."""
+"""Paired MELD Train/Dev summaries. Never archive per-turn data, slots or raw receipts."""
 import csv
 from hashlib import sha256
 from io import StringIO
@@ -10,6 +10,7 @@ from scripts.runtime.multidag_cl_parallel_study.meld_data import LABELS
 from scripts.runtime.multidag_cl_parallel_study.meld_runtime import selection
 from scripts.runtime.multidag_cl_r3_screen.evidence import require
 from scripts.runtime.multidag_cl_supplement import bundle
+from . import r31
 
 RATES = bundle.METRICS
 CLASS_RATES = ("precision", "recall", "f1")
@@ -158,9 +159,9 @@ def _compare(rows, panels, by_class=False):
 
 
 def collect(target, rec, checks, state, results):
-    """Seal validated R30 fits. Include only preflight metadata, plan and source/asset hashes."""
+    """Seal validated MELD fits. Include only preflight metadata, plan and source/asset hashes."""
     validate_hold(rec["hold"])
-    plan = rec["r30"]
+    plan = r31.plan_of(rec)
     finalists = list(state["finalists"])
     panels = _design(plan, finalists)
     info = rec["meld"]
@@ -179,7 +180,8 @@ def collect(target, rec, checks, state, results):
     require(counts["fits"] == plan["fits"] and counts["updates"] == plan["updates"],
             "run or update budget differs from plan")
     files["report.json"] = bundle.as_json(dict(
-        schema="r30_meld_dev_v1", hold=rec["hold"], head=rec["head"], binding=rec["binding_sha256"],
+        schema="r31_meld_dev_v1" if "r31" in rec else "r30_meld_dev_v1",
+        hold=rec["hold"], head=rec["head"], binding=rec["binding_sha256"],
         inputs=rec["supplement_inputs"], sample_counts=info["counts"], batch_size=info["batch_size"],
         counts=counts, finalists=finalists, exploratory=True, plan_sha256=sha256(files["plan.json"]).hexdigest(),
         selection=["max_dev_weighted_f1", "min_dev_cross_entropy", "earliest_epoch"],
@@ -197,4 +199,10 @@ def collect(target, rec, checks, state, results):
         "drop_to_last_pp is selected minus final Dev weighted F1 within one fit.\n"
         "Model states, private inputs, individual predictions and full receipts remain on the host.\n"
     ).encode()
+    if "r31" in rec:
+        files["readme.txt"] += (
+            "R31 baseline = R30 lr_low retrained per seed. All other settings inherit lr_low.\n"
+            "W15/W30 weight both main training CEs using Train counts only. "
+            "M25/M50 interpolate product and scaled sum only for visible pairs.\n"
+        ).encode()
     return bundle.seal(target, files)

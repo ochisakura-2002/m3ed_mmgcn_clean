@@ -1,0 +1,30 @@
+# Inherit the verified R30 split, optimizer, two-stage seeds and selection rules.
+schema: meld_local_r31_v1
+control: lr_low
+top_k: 2
+fits: 19
+updates: 12540
+# Only one of beta (main CE) and mix (interaction) can be active.
+arms:
+  baseline: {beta: 0.0, mix: 0.0}
+  W15: {beta: 0.15, mix: 0.0}
+  W30: {beta: 0.30, mix: 0.0}
+  M25: {beta: 0.0, mix: 0.25}
+  M50: {beta: 0.0, mix: 0.50}
+# R30 lr_low selection and parameter fingerprints, checked before comparisons.
+control_reference:
+  "2026":
+    epoch: 8
+    weight_sha256: "e0e8ec8021c593aef50bba3ba690ccdedbd4f673700622bc9bb60622fa084eaf"
+  "42":
+    epoch: 14
+    weight_sha256: "53156eb5525189cf0f6d83f6391de725a7031c484f8d2fd281fe5a386b30fee4"
+  "100":
+    epoch: 12
+    weight_sha256: "3ccb94cbcf8564fb351fe263728b309d07c1314a863ccd1f284bc8392f31068a"
+  "2024":
+    epoch: 9
+    weight_sha256: "20e54cded791e9189f038d466f2033c90e5e4e48dd7edaf8f74ed1d3065950b8"
+  "3407":
+    epoch: 19
+    weight_sha256: "75be3ab546384c2bf4a161fa50e66f0b934071ea2405af8e80a0a1666e75f7ac"

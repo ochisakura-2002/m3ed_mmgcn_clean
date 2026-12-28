@@ -9,7 +9,7 @@ from statistics import mean
 import torch
 import torch.distributed.nn  # noqa: F401  Keep generated module inventory stable.
 
-from scripts.runtime.multidag_cl_meld_tuning import evidence, report, training
+from scripts.runtime.multidag_cl_meld_tuning import evidence, r31, report, training
 from scripts.runtime.multidag_cl_paper_validation import freeze
 from scripts.runtime.multidag_cl_parallel_study import meld_runtime as mr
 from scripts.runtime.multidag_cl_r3_screen.evidence import ROOT, durable_json, git_head, inside, require
@@ -22,15 +22,17 @@ from utils.output_paths import resolve_output_paths
 
 
 def paths_for(args):
+    local = getattr(args, "r31", False)
     if args.synthetic_dir is None:
         evidence.guard(args.candidate_head)
         base = inside(ROOT / "outputs", ROOT)
     else:
         base = inside(args.synthetic_dir, ROOT / "tmp")
-        require(base.parent == ROOT / "tmp" and base.name.startswith("r30_synthetic_")
+        require(base.parent == ROOT / "tmp" and base.name.startswith("r31_synthetic_" if local else "r30_synthetic_")
                 and not args.candidate_head and not args.projection_sha, "bad synthetic directory")
-    paths = resolve_output_paths(output_base=base, experiment_date="20261227",
-                                 experiment_group="merc_meld_tuning_24", batch_id="r30_meld_24")
+    paths = resolve_output_paths(output_base=base, experiment_date="20261228" if local else "20261227",
+                                 experiment_group="merc_meld_local" if local else "merc_meld_tuning_24",
+                                 batch_id="r31_meld" if local else "r30_meld_24")
     for path in (paths.runs_root, paths.manifest_root, paths.analysis_root):
         inside(path, base)
     return paths
@@ -76,30 +78,43 @@ def choose(plan, results):
 
 
 def brief(state, rec):
+    plan = r31.plan_of(rec)
     return dict(phase=state["phase"], synthetic=rec["synthetic"], test="HOLD", head=rec["head"],
                 pending=state["pending"], completed=len(state["completed"]), finalists=state["finalists"],
-                fits=rec["r30"]["fits"], updates_planned=rec["r30"]["updates"], sha256=state.get("sha256"))
+                fits=plan["fits"], updates_planned=plan["updates"], sha256=state.get("sha256"))
 
 
 def initialize(paths, files, args, tiny, device):
     root = paths.experiment_root
     require(not paths.runs_root.exists(), "unregistered runs already present")
-    rec, data, opts = evidence.prepare(tiny, root, args.projection_sha)
+    local = getattr(args, "r31", False)
+    rec, data, opts = evidence.prepare(tiny, root, args.projection_sha, local=local)
     free = shutil.disk_usage(root).free
-    budget = 44 * rec["meld"]["sizes"]["shared"] * rec["r30"]["fits"] + (2 << 30)
+    budget = 44 * rec["meld"]["sizes"]["shared"] * r31.plan_of(rec)["fits"] + (2 << 30)
     require(tiny or free >= budget, f"need {budget} free bytes")
     env = {k:v for k,v in rec["environment"].items() if k in (
         "python", "torch", "torch_cuda", "packages", "gpu", "gpu_driver", "cudnn", "torch_threads",
         "torch_deterministic_algorithms", "cuda_matmul_allow_tf32", "cudnn_allow_tf32")}
     checks = dict(free=free, budget=budget, parameters=rec["meld"]["sizes"]["shared"],
                   probe=evidence.probe(rec, data["meld"], device), environment=env)
+    if local:
+        checks["train_class_counts"] = rec["meld_train_counts"]
     if not tiny:
         checks["frozen_files"] = rec["frozen"]["files"]
-        checks["replay"] = freeze.verify_replay(freeze.DEST, data["iemocap"], opts, data["meld"], device=device)
-        refs = replay.references()[1]
-        checks["r19"] = {str(s): dict(epoch=refs["meld","shared",s]["epoch"],
-                                      logits_sha256=refs["meld","shared",s]["logits_sha256"])
-                          for s in rec["seed_list"]}
+        if local:
+            spec = freeze.manifest()
+            require({k: mr.population(rows) for k, rows in data["meld"].items()} == spec["meld"]["population"],
+                    "MELD Train/Dev identity changed")
+            model = freeze.load_model(freeze.DEST, "meld", device)
+            metrics, rows = mr.evaluate(model, data["meld"]["dev"], spec["meld"]["batch_size"], device)
+            checks["replay"] = dict(meld=freeze._check_replay(spec, "meld", metrics, rows))
+            checks["r30_lr_low"] = rec["r31"]["control_reference"]
+        else:
+            checks["replay"] = freeze.verify_replay(freeze.DEST, data["iemocap"], opts, data["meld"], device=device)
+            refs = replay.references()[1]
+            checks["r19"] = {str(s): dict(epoch=refs["meld","shared",s]["epoch"],
+                                          logits_sha256=refs["meld","shared",s]["logits_sha256"])
+                              for s in rec["seed_list"]}
     check_bound_sources(rec)
     statefile, record, proof = files
     durable_json(record, rec)
@@ -112,7 +127,11 @@ def initialize(paths, files, args, tiny, device):
 
 def paired_check(mode, seed, result, baseline, checks, tiny):
     if mode == "baseline":
-        if not tiny:
+        if not tiny and "r30_lr_low" in checks:
+            ref = checks["r30_lr_low"][str(seed)]
+            require(result["selected"] == ref["epoch"] and result["best_sha256"] == ref["weight_sha256"],
+                    f"R30 lr_low replay mismatch s{seed}. Stop before comparing candidates.")
+        elif not tiny:
             ref = checks["r19"][str(seed)]
             require(result["selected"] == ref["epoch"] and mr.digest(result["best"]) == ref["logits_sha256"],
                     f"R19 shared replay mismatch s{seed}. Stop before comparing candidates.")
@@ -126,7 +145,9 @@ def paired_check(mode, seed, result, baseline, checks, tiny):
 
 
 def batch(paths, statefile, rec, checks, state, device, inputs_for_training=None, pause=False):
-    plan, tiny, results = rec["r30"], rec["synthetic"], {}
+    plan, tiny, results = r31.plan_of(rec), rec["synthetic"], {}
+    if "r31" in rec and not tiny:
+        require(checks.get("r30_lr_low") == plan["control_reference"], "missing R30 lr_low controls")
     running = inputs_for_training is not None
     require(not pause or (running and tiny), "synthetic pause only")
     if running:
@@ -176,6 +197,8 @@ def batch(paths, statefile, rec, checks, state, device, inputs_for_training=None
 
 def workflow(args):
     action, tiny = args.action, args.synthetic_dir is not None
+    local = getattr(args, "r31", False)
+    require(not (local and action == "check-frozen"), "use R31 preflight for MELD verification")
     require(not args.stop_after_one or (tiny and action == "run"), "synthetic pause only")
     require(not args.projection_sha or action == "preflight", "set projection only at preflight")
     torch.set_num_threads(1 if tiny else 24)
@@ -188,8 +211,9 @@ def workflow(args):
         man.mkdir(parents=True, exist_ok=True)
     files = [inside(man/(name+".json"), man) for name in ("state", "receipt", "preflight")]
     statefile, record, proof = files
-    target = inside(paths.analysis_root/"r30_meld.zip", paths.experiment_root)
-    with nullcontext() if action == "status" else batch_lock(inside(man/"r30.lock", man)):
+    panel = "r31" if local else "r30"
+    target = inside(paths.analysis_root / f"{panel}_meld.zip", paths.experiment_root)
+    with nullcontext() if action == "status" else batch_lock(inside(man / f"{panel}.lock", man)):
         if action == "check-frozen":
             require(not tiny, "originals required")
             return audit_without_meld(paths.experiment_root)
@@ -200,7 +224,8 @@ def workflow(args):
         require(state["head"] == git_head() and state["hashes"] ==
                 {p.name:sha256_file(p) for p in (record,proof)}, "changed head or receipt")
         rec, checks = (json.loads(p.read_bytes()) for p in (record,proof))
-        require(rec["synthetic"] is tiny and rec["head"] == state["head"] and rec["r30"] == evidence.recipe(tiny)
+        require(rec["synthetic"] is tiny and rec["head"] == state["head"]
+                and panel in rec and r31.plan_of(rec) == evidence.recipe(tiny, local=local)
                 and rec["binding_sha256"] == mr.digest({k:v for k,v in rec.items() if k!="binding_sha256"}),
                 "changed binding or plan")
         if action == "status":
@@ -220,7 +245,7 @@ def workflow(args):
             return brief(state,rec)
         approved = rec["supplement_inputs"]["meld"].get("manifest_sha256")
         require(action != "preflight" or args.projection_sha == approved, "different projection requested")
-        current, data, opts = evidence.prepare(tiny, paths.experiment_root, approved)
+        current, data, opts = evidence.prepare(tiny, paths.experiment_root, approved, local=local)
         require(current == rec, "source, environment or projection drift")
         if action == "preflight":
             return dict(brief(state, rec), updates=0, replay=checks.get("replay"))
@@ -230,6 +255,7 @@ def workflow(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("check-frozen","preflight","run","resume","status","collect"))
+    parser.add_argument("--r31", action="store_true", help="isolated lr_low and four MELD variants")
     parser.add_argument("--candidate-head")
     parser.add_argument("--projection-sha")
     parser.add_argument("--synthetic-dir",type=Path)

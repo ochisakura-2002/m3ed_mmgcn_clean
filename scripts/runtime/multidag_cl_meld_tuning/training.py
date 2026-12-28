@@ -18,6 +18,8 @@ from scripts.runtime.multidag_cl_seed_study.spec import PLAN, SEEDS
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
 from scripts.runtime.multidag_cl_ta_v0.training import seed_everything
 
+from . import r31, variants
+
 BASELINE = dict(lr=PLAN["lr"], tail=PLAN["lr_after_epoch8"], decay_after=8,
                 dropout=0.4, weight_decay=PLAN["weight_decay"])
 
@@ -27,12 +29,16 @@ def _job(rec, mode, seed):
     require(rec["binding_sha256"] == mr.digest({k: v for k, v in rec.items() if k != "binding_sha256"}),
             "tuning receipt changed")
     info = rec["meld"]
-    arms = rec["r30"]["arms"]
-    require(rec["plan"] == PLAN and arms["baseline"] == BASELINE and mode in arms
+    arms = r31.plan_of(rec)["arms"]
+    base = BASELINE
+    if "r31" in rec:
+        base = dict(BASELINE, lr=.00035, beta=0., mix=0.)
+        require(arms == r31.arms_for(dict(BASELINE, lr=.00035)), "R31 intervention drift")
+    require(rec["plan"] == PLAN and arms["baseline"] == base and mode in arms
             and type(seed) is int and seed in SEEDS and seed in rec["seed_list"]
             and str(seed) in rec["streams"], "unregistered MELD job or baseline drift")
     hp = arms[mode]
-    require(hp.keys() == BASELINE.keys() and all(type(v) in (int, float) and isfinite(v) for v in hp.values())
+    require(hp.keys() == base.keys() and all(type(v) in (int, float) and isfinite(v) for v in hp.values())
             and 0 < hp["lr"] and 0 < hp["tail"] and 0 <= hp["dropout"] < 1 and hp["weight_decay"] >= 0
             and type(hp["decay_after"]) is int and 1 <= hp["decay_after"] <= PLAN["meld"]["epochs"],
             "invalid tuning parameters")
@@ -48,9 +54,9 @@ def _job(rec, mode, seed):
 
 
 def build(rec, mode, seed):
-    """Only the training head's dropout probability can vary. Check its location before changing it."""
+    """Require the original initialization and parameter count in every arm."""
     key, hp = _job(rec, mode, seed)
-    model = models.build("shared", True, seed)
+    model = variants.build(seed, hp["mix"]) if "r31" in rec else models.build("shared", True, seed)
     dropout = model.classifier[4]
     require(isinstance(dropout, torch.nn.Dropout) and dropout.p == BASELINE["dropout"],
             "unexpected shared classifier")
@@ -61,12 +67,18 @@ def build(rec, mode, seed):
     return model
 
 
+def objective_for(rec, hp, model, args, labels, index):
+    if "r31" in rec:
+        return variants.objective(model, args, labels, index, hp["beta"], rec["meld_train_counts"])
+    return models.objective(model, "shared", args, labels, True, index)
+
+
 def _rate(hp, epoch):
     return hp["lr"] if epoch <= hp["decay_after"] else hp["tail"]
 
 
 def _epoch(model, optimizer, data, rec, epoch, device, seed, hp):
-    # Keep the R19 sampler, objective, per-epoch seeds and independent Dev pass.
+    # Keep the R19 sampler, per-epoch seeds and independent Dev pass.
     # R19's train_epoch itself unconditionally resets lr to the historical schedule.
     seed_everything(device, seed + epoch)
     lr = _rate(hp, epoch)
@@ -84,7 +96,7 @@ def _epoch(model, optimizer, data, rec, epoch, device, seed, hp):
         index = (epoch - 1) * info["steps"] + len(steps)
         before = rng_digest(device)
         optimizer.zero_grad(set_to_none=True)
-        loss = models.objective(model, "shared", args, labels, True, index)
+        loss = objective_for(rec, hp, model, args, labels, index)
         require(torch.isfinite(loss), "nonfinite MELD objective")
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["gradient_clip"], error_if_nonfinite=True)

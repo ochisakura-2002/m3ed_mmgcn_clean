@@ -15,11 +15,10 @@ from scripts.runtime.multidag_cl_r3_screen.evidence import (
     ROOT, candidate_source_binding, git, git_env, git_head, inside, require,
 )
 from scripts.runtime.multidag_cl_role_history.evidence import bound_inventory, check_bound_sources
-from scripts.runtime.multidag_cl_seed_study import models
 from scripts.runtime.multidag_cl_seed_study.spec import SEEDS
 from scripts.runtime.multidag_cl_supplement import inputs, replay
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
-from . import training
+from . import r31, training
 
 BASE = "5b5b7f07d5ea78eab8b8db60f73914d4971c1f2c"
 BRANCH = "feat/multidag-meld-r30"
@@ -50,17 +49,19 @@ def guard(head):
     git("merge-base", "--is-ancestor", BASE, head)
     additions = git("diff", "--name-status", BASE, head).decode().splitlines()
     prefixes = ("scripts/runtime/multidag_cl_meld_tuning/", "tests/models/multidag_cl/meld_tuning/")
-    require(additions and all(line.startswith("A\t") and (line[2:] in (CONFIG, ENTRY, RUNNER)
+    require(additions and all(line.startswith("A\t") and (line[2:] in (CONFIG, ENTRY, RUNNER, r31.CONFIG, r31.ENTRY)
             or line[2:].startswith(prefixes)) for line in additions), "unexpected changes from baseline")
     require(not git("status", "--porcelain=v1", "--untracked-files=normal") and git_head() == head,
             "R30 working tree changed")
 
 
-def recipe(tiny):
+def recipe(tiny, *, local=False):
     plan = json.loads((ROOT / CONFIG).read_bytes())
     require(mr.digest(plan) == PLAN_SHA and not plan["allow_combined_meld"] and plan["test"] == "HOLD"
             and plan["arms"]["baseline"] == training.BASELINE and
             sorted(plan["screen_seeds"] + plan["confirm_seeds"]) == list(SEEDS), "R30 plan drift")
+    if local:
+        return r31.recipe(plan, tiny)
     if tiny:
         plan.update(screen_seeds=[42], confirm_seeds=[], top_k=1, fits=3, updates=12, epochs=2,
                     updates_per_epoch=2, batch_size=3, synthetic=True)
@@ -104,8 +105,8 @@ def stage():
     return frozen
 
 
-def prepare(tiny, root, projection_sha):
-    plan = recipe(tiny)
+def prepare(tiny, root, projection_sha, *, local=False):
+    plan = recipe(tiny, local=local)
     if not tiny:
         manifest = inside(ROOT / inputs.MELD_PROJECTION / "manifest.json", PARENT.parent)
         require(manifest.is_file() and manifest.stat().st_size <= 16384
@@ -119,10 +120,15 @@ def prepare(tiny, root, projection_sha):
     require(set(data["meld"]) == {"train","dev"} and rec["meld"]["steps"] == plan["updates_per_epoch"]
             and rec["meld"]["epochs"] == plan["epochs"] and rec["meld"]["batch_size"] == plan["batch_size"]
             and rec["seed_list"] == sorted(plan["screen_seeds"] + plan["confirm_seeds"]), "budget mismatch")
-    paths = sorted(set(rec["sources"]) | {CONFIG, ENTRY, RUNNER, freeze.CONFIG})
+    extra = {CONFIG, ENTRY, RUNNER, freeze.CONFIG}
+    if local:
+        extra.update((r31.CONFIG, r31.ENTRY))
+        rec["meld_train_counts"] = r31.train_counts(data["meld"]["train"], rec["meld"], tiny)
+    rec["r31" if local else "r30"] = plan
+    paths = sorted(set(rec["sources"]) | extra)
     files, generated = bound_inventory(tiny, paths)
     parent = rec.pop("binding_sha256")
-    rec.update(r30=plan, input_binding=parent, historical_source_paths=paths, sources=files,
+    rec.update(input_binding=parent, historical_source_paths=paths, sources=files,
                generated_modules=generated, git_identity={} if tiny else candidate_source_binding(rec["head"], files))
     rec["binding_sha256"] = mr.digest(rec)
     opts["binding"] = rec["binding_sha256"]
@@ -131,7 +137,7 @@ def prepare(tiny, root, projection_sha):
 
 
 def probe(rec, data, device):
-    """Exercise the unchanged loss and each actual head with synthetic values, no updates."""
+    """Exercise each registered training loss and head with synthetic values, no updates."""
     gpu = device.type == "cuda"
     if gpu:
         torch.cuda.empty_cache()
@@ -145,10 +151,11 @@ def probe(rec, data, device):
         for name, width in inputs.WIDTHS.items():
             args[name] = torch.randn(b,n,width,device=device)
         labels = torch.arange(b*n,device=device).reshape(b,n) % 7
-        for mode in sorted(rec["r30"]["arms"]):
+        arms = r31.plan_of(rec)["arms"]
+        for mode in sorted(arms):
             model = training.build(rec, mode, rec["seed_list"][0]).train().to(device)
             slots = [torch.zeros_like(p) for p in model.parameters() for _ in range(2)]
-            loss = models.objective(model, "shared", args, labels, True, 0)
+            loss = training.objective_for(rec, arms[mode], model, args, labels, 0)
             loss.backward()
             grads = [p.grad.detach().norm() for p in model.parameters() if p.grad is not None]
             require(grads and torch.isfinite(loss) and torch.isfinite(torch.stack(grads)).all(),
@@ -157,4 +164,4 @@ def probe(rec, data, device):
     peak = torch.cuda.max_memory_reserved(device) if gpu else 0
     require(rec["synthetic"] or (gpu and peak <= torch.cuda.get_device_properties(device).total_memory * .8),
             "memory budget exceeded")
-    return dict(peak_bytes=peak, shape=[b,n], backward=len(rec["r30"]["arms"]), updates=0)
+    return dict(peak_bytes=peak, shape=[b,n], backward=len(arms), updates=0)

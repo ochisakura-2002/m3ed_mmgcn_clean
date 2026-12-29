@@ -10,7 +10,7 @@ from scripts.runtime.multidag_cl_parallel_study.meld_data import LABELS
 from scripts.runtime.multidag_cl_parallel_study.meld_runtime import selection
 from scripts.runtime.multidag_cl_r3_screen.evidence import require
 from scripts.runtime.multidag_cl_supplement import bundle
-from . import r31, r33, r33_diagnostics
+from . import r31, r33, r33_diagnostics, r34, r34_calibration
 
 RATES = bundle.METRICS
 CLASS_RATES = ("precision", "recall", "f1")
@@ -121,7 +121,8 @@ def _stats(rows, fields, paired=False):
             out[k+"_wins"] = sum(x > 0 for x in values)
             out[k+"_ties"] = values.count(0)
     if paired:
-        out["declines"] = [k for k in fields if out[k+"_pp_mean"] < 0]
+        # Exact ties in summed counts can leave sub-ulp residues after division.
+        out["declines"] = [k for k in fields if out[k+"_pp_mean"] < -1e-12]
     return out
 
 
@@ -172,11 +173,16 @@ def collect(target, rec, checks, state, results):
                   pairs=pairs, summary=summary, paired_summary=contrasts, class_pairs=class_pairs,
                   class_summary=class_summary, class_contrasts=class_contrasts)
     files = {k+".csv": _csv(v) for k, v in tables.items()}
-    if "r33" in rec:
+    if "r33" in rec or "r34" in rec:
         diagnostics = r33_diagnostics.tables(None, info, results)
         files.update({k: _csv(v) for k, v in diagnostics.items()})
         files["w30_diagnostics.json"] = bundle.as_json(state["control_diagnostics"])
-        files["factor_contrasts.csv"] = _csv(r33.contrasts(plan, panels, rows, RATES))
+        experiment = r34 if "r34" in rec else r33
+        files["factor_contrasts.csv"] = _csv(experiment.contrasts(plan, panels, rows, RATES))
+    if "r34" in rec:
+        files["weight_policy.csv"] = _csv(r34.audit_rows(plan, results))
+        calibration = r34_calibration.tables(info, results)
+        files.update({k: _csv(v) for k, v in calibration.items()})
     files["plan.json"] = bundle.as_json(plan)
     files["sources.json"] = bundle.as_json(rec["sources"])
     files["preflight.json"] = bundle.as_json(checks)
@@ -185,7 +191,7 @@ def collect(target, rec, checks, state, results):
     require(counts["fits"] == plan["fits"] and counts["updates"] == plan["updates"],
             "run or update budget differs from plan")
     files["report.json"] = bundle.as_json(dict(
-        schema=next(k for k in ("r30", "r31", "r32", "r33") if k in rec) + "_meld_dev_v1",
+        schema=next(k for k in ("r30", "r31", "r32", "r33", "r34") if k in rec) + "_meld_dev_v1",
         hold=rec["hold"], head=rec["head"], binding=rec["binding_sha256"],
         inputs=rec["supplement_inputs"], sample_counts=info["counts"], batch_size=info["batch_size"],
         counts=counts, finalists=finalists, exploratory=True, plan_sha256=sha256(files["plan.json"]).hexdigest(),
@@ -200,7 +206,7 @@ def collect(target, rec, checks, state, results):
         "Screen covers all arms. Fresh uses only the additional seeds and the same Dev set.\n"
         "Pooled reuses each screen and fresh seed once for finalists and baseline. Do not pool panels.\n"
         "Means and sample SD across seeds (blank SD for one). pct = percent, pp = percentage points.\n"
-        "Differences use unrounded candidate minus baseline. Declines list negative mean differences.\n"
+        "Differences use unrounded candidate minus baseline. Declines ignore roundoff within 1e-12 pp.\n"
         "drop_to_last_pp is selected minus final Dev weighted F1 within one fit.\n"
         "Model states, private inputs, individual predictions and full receipts remain on the host.\n"
     ).encode()
@@ -228,5 +234,20 @@ def collect(target, rec, checks, state, results):
             "factor_contrasts.csv: interaction = joint - neutral only - visibility only + W30.\n"
             "Differences are paired means in percentage points within each panel, after Dev selection.\n"
             + r33_diagnostics.NOTES
+        ).encode()
+    if "r34" in rec:
+        files["readme.txt"] += (
+            "R34 fits W30 first. Available R33 W30 weights are replayed on Dev before training.\n"
+            "Screen: mean selected W-F1 descending, mean ordinary CE ascending, name. Keep a combination\n"
+            "with both single interventions if they fit in the remaining slots. Evaluate all on full Dev.\n"
+            "factor_contrasts.csv uses paired pp. Interaction = joint - single A - single B + W30.\n"
+            "weight_policy.csv reports the exact recipe and compares each EMA training trajectory to\n"
+            "its non-EMA counterpart (steps include batch hashes, RNG, objective and gradient norm).\n"
+            "EMA copies update 1, then uses decay per optimizer step. EMA arms evaluate only the shadow\n"
+            "on Train and Dev, and checkpoint it for deployment. Other arms evaluate live parameters.\n"
+            "L: smoothed main CE weighted by true-class frequency to power -0.30. C: KL to uniform.\n"
+            "D: classifier dropout. W: AdamW decay. Heads 0/1/2/3/4: original, GELU, SiLU, residual,\n"
+            "non-affine layer norm. Both views use the same loss. No auxiliary head at deployment.\n"
+            + r33_diagnostics.NOTES + r34_calibration.NOTES
         ).encode()
     return bundle.seal(target, files)

@@ -69,8 +69,8 @@ def promote(plan, ranking):
 
 
 def control_replay(rec, data, device, root, build):
-    """Optional R32 replay on Dev, strictly before training. Never initializes a fit."""
-    plan, info = rec["r33"], rec["meld"]
+    """Optional prior W30 replay on Dev, strictly before training. Never initializes a fit."""
+    plan, info = r31.plan_of(rec), rec["meld"]
     groups = r33_diagnostics.strata(data["dev"], info)
     prior, missing = {}, []
     for seed in rec["seed_list"]:
@@ -80,7 +80,7 @@ def control_replay(rec, data, device, root, build):
             continue
         ref = plan["control_reference"][str(seed)]
         require(path.is_file() and sha256_file(path) == ref["weight_sha256"],
-                f"R32 W30 checkpoint changed s{seed}")
+                f"Prior W30 checkpoint changed s{seed}")
         model = build(rec, "baseline", seed)
         model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)
         deploy = model.eval().deployment().to(device).eval()

@@ -18,7 +18,7 @@ from scripts.runtime.multidag_cl_seed_study.spec import PLAN, SEEDS
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
 from scripts.runtime.multidag_cl_ta_v0.training import seed_everything
 
-from . import r31, r32, r33, r33_variants, variants
+from . import r31, r32, r33, r33_variants, r34, r34_ema, r34_variants, variants
 
 BASELINE = dict(lr=PLAN["lr"], tail=PLAN["lr_after_epoch8"], decay_after=8,
                 dropout=0.4, weight_decay=PLAN["weight_decay"])
@@ -31,7 +31,11 @@ def _job(rec, mode, seed):
     info = rec["meld"]
     arms = r31.plan_of(rec)["arms"]
     base = BASELINE
-    if "r33" in rec:
+    if "r34" in rec:
+        w30 = dict(BASELINE, lr=.00035, beta=.30, mix=0.)
+        base = dict(w30, **r34.spec()["defaults"])
+        require(arms == r34.arms_for(w30, rec["synthetic"]), "R34 intervention drift")
+    elif "r33" in rec:
         w30 = dict(BASELINE, lr=.00035, beta=.30, mix=0.)
         base = dict(w30, **r33.spec()["defaults"])
         require(arms == r33.arms_for(w30, rec["synthetic"]), "R33 intervention drift")
@@ -64,7 +68,9 @@ def _job(rec, mode, seed):
 def build(rec, mode, seed):
     """Require the original initialization and parameter count in every arm."""
     key, hp = _job(rec, mode, seed)
-    if "r33" in rec:
+    if "r34" in rec:
+        model = r34_variants.build(seed, hp)
+    elif "r33" in rec:
         model = r33_variants.build(seed, hp)
     else:
         model = variants.build(seed, hp["mix"]) if "mix" in hp else models.build("shared", True, seed)
@@ -79,6 +85,8 @@ def build(rec, mode, seed):
 
 
 def objective_for(rec, hp, model, args, labels, index):
+    if "r34" in rec:
+        return r34_variants.objective(model, args, labels, index, hp, rec["meld_train_counts"])
     if "r33" in rec:
         return r33_variants.objective(model, args, labels, index, hp, rec["meld_train_counts"])
     if "r32" in rec:
@@ -92,9 +100,10 @@ def _rate(hp, epoch):
     return hp["lr"] if epoch <= hp["decay_after"] else hp["tail"]
 
 
-def _epoch(model, optimizer, data, rec, epoch, device, seed, hp):
+def _epoch(model, optimizer, data, rec, epoch, device, seed, hp, *, ema=None):
     # Keep the R19 sampler, per-epoch seeds and independent Dev pass.
     # R19's train_epoch itself unconditionally resets lr to the historical schedule.
+    require((ema is not None) == bool(hp.get("ema")), "missing or unexpected EMA")
     seed_everything(device, seed + epoch)
     lr = _rate(hp, epoch)
     for group in optimizer.param_groups:
@@ -116,6 +125,8 @@ def _epoch(model, optimizer, data, rec, epoch, device, seed, hp):
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), PLAN["gradient_clip"], error_if_nonfinite=True)
         optimizer.step()
+        if ema is not None:
+            ema.update(model)
         after = rng_digest(device)
         steps.append(dict(batch=mr.digest(ids), targets=int(labels.ge(0).sum()), loss=float(loss.detach()),
                           grad_norm=float(norm), rng_in=before, rng_out=after))
@@ -124,8 +135,12 @@ def _epoch(model, optimizer, data, rec, epoch, device, seed, hp):
     if gpu:
         torch.cuda.synchronize(device)
     seconds = perf_counter() - start
-    fit, _ = validation.evaluate(model, "meld", data, rec, device, "train")
-    dev, scores = validation.evaluate(model, "meld", data, rec, device)
+    # Exactly one evaluation path is fixed in advance for the entire trajectory.
+    if ema is not None:
+        require(ema.steps == epoch * info["steps"], "EMA update count mismatch")
+    evaluation = model if ema is None else ema.model
+    fit, _ = validation.evaluate(evaluation, "meld", data, rec, device, "train")
+    dev, scores = validation.evaluate(evaluation, "meld", data, rec, device)
     peak = torch.cuda.max_memory_reserved(device) if gpu else 0
     return dict(epoch=epoch, lr=lr, steps=steps, seconds=seconds, reserved_bytes=peak,
                 fit=fit, dev=dev, predicted=torch.tensor(scores).argmax(1).tolist()), scores
@@ -160,6 +175,9 @@ def read_result(folder, rec, mode, seed):
     key, hp = _job(rec, mode, seed)
     ck = mr._committed(folder, key)
     require(ck is not None and len(ck["history"]) == rec["meld"]["epochs"], "missing final checkpoint")
+    require(("ema" in ck) == bool(hp.get("ema")), "unexpected checkpoint weight policy")
+    if hp.get("ema"):
+        r34_ema.validate(ck["ema"], hp["ema"], rec["meld"]["epochs"] * rec["meld"]["steps"], ck["model"])
     result = json.loads(inside(folder / "result.json", folder).read_bytes())
     path = inside(folder / "best.pt", folder)
     require(ck["history"] == result["history"] and ck["best_epoch"] == result["selected"]
@@ -189,6 +207,7 @@ def fit(folder, mode, seed, data, rec, device, stream, *, pause=None):
     model = build(rec, mode, seed).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=hp["lr"], weight_decay=hp["weight_decay"],
                                   eps=PLAN["eps"], foreach=False)
+    ema = r34_ema.EMA(model, hp["ema"]) if hp.get("ema") else None
     checkpoint.restore(stream, device)
     history, selected, best, warnings = [], 0, None, {}
     ck = mr._committed(folder, key)
@@ -201,19 +220,24 @@ def fit(folder, mode, seed, data, rec, device, stream, *, pause=None):
             g["lr"] == _rate(hp, len(history)) and g["weight_decay"] == hp["weight_decay"]
             and g["eps"] == PLAN["eps"] and g["foreach"] is False for g in optimizer.param_groups),
             "checkpoint budget or optimizer mismatch")
+        require(("ema" in ck) == (ema is not None), "mismatched EMA checkpoint")
+        if ema is not None:
+            ema.load_state_dict(ck["ema"], len(history) * rec["meld"]["steps"])
         checkpoint.restore(ck["rng"], device)
         del ck
     for epoch in range(len(history)+1, rec["meld"]["epochs"]+1):
-        row, scores = _epoch(model, optimizer, data, rec, epoch, device, seed, hp)
+        row, scores = _epoch(model, optimizer, data, rec, epoch, device, seed, hp, ema=ema)
         history.append(row)
         if not selected or mr.selection(row) > mr.selection(history[selected-1]):
-            selected, best, chosen = epoch, checkpoint.best_state(model), scores
+            selected, best, chosen = epoch, checkpoint.best_state(model if ema is None else ema.model), scores
         alerts = engine.progress(folder, "meld", mode, epoch, history, rec, selected, seed, None)
         if alerts:
             warnings[str(epoch)] = alerts
         ck = dict(identity=key, history=history, optimizer=optimizer.state_dict(), model=model.state_dict(),
                   best_epoch=selected, best_model=best, best_scores=chosen, last_scores=scores, warnings=warnings,
                   rng=checkpoint.rng(device))
+        if ema is not None:
+            ck["ema"] = ema.state_dict()
         checkpoint.commit(folder, key, ck)
         del ck
         if pause == epoch:

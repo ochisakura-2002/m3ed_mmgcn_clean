@@ -22,13 +22,13 @@ from utils.output_paths import resolve_output_paths
 
 
 def _panel(args):
-    panels = [k for k in ("r31", "r32", "r33") if getattr(args, k, False)]
+    panels = [k for k in ("r31", "r32", "r33", "r34") if getattr(args, k, False)]
     require(len(panels) <= 1, "choose one MELD panel")
     return panels[0] if panels else "r30"
 
 
 def _options(panel):
-    return dict(local=panel == "r31", refine=panel == "r32", expand=panel == "r33")
+    return dict(local=panel == "r31", refine=panel == "r32", expand=panel == "r33", generalize=panel == "r34")
 
 
 def paths_for(args):
@@ -46,6 +46,7 @@ def paths_for(args):
         "r31": ("20261228", "merc_meld_local", "r31_meld"),
         "r32": ("20261228", "merc_meld_refine", "r32_meld"),
         "r33": ("20261229", "merc_meld_r33", "r33_meld"),
+        "r34": ("20261229", "merc_meld_r34", "r34_meld"),
     }[panel]
     paths = resolve_output_paths(output_base=base, experiment_date=date,
                                  experiment_group=group, batch_id=batch)
@@ -109,7 +110,8 @@ def initialize(paths, files, args, tiny, device):
     panel = _panel(args)
     rec, data, opts = evidence.prepare(tiny, root, args.projection_sha, **_options(panel))
     free = shutil.disk_usage(root).free
-    budget = 44 * rec["meld"]["sizes"]["shared"] * r31.plan_of(rec)["fits"] + (2 << 30)
+    # Allow two extra FP32 EMA copies in alternating slots for the R34 panel.
+    budget = (52 if panel == "r34" else 44) * rec["meld"]["sizes"]["shared"] * r31.plan_of(rec)["fits"] + (2 << 30)
     require(tiny or free >= budget, f"need {budget} free bytes")
     env = {k:v for k,v in rec["environment"].items() if k in (
         "python", "torch", "torch_cuda", "packages", "gpu", "gpu_driver", "cudnn", "torch_threads",
@@ -134,13 +136,13 @@ def initialize(paths, files, args, tiny, device):
             checks["r19"] = {str(s): dict(epoch=refs["meld","shared",s]["epoch"],
                                           logits_sha256=refs["meld","shared",s]["logits_sha256"])
                               for s in rec["seed_list"]}
-    if panel == "r33":
+    if panel in ("r33", "r34"):
         # The previous tree is read-only. Missing W30 checkpoints can be regenerated
         # in this panel. A hash mismatch must stop before the first update.
-        previous = (root.parent.parent / "20261228/merc_meld_refine/runs"
-                    if not tiny else root / "synthetic_previous")
+        prior = "20261229/merc_meld_r33/runs" if panel == "r34" else "20261228/merc_meld_refine/runs"
+        previous = root.parent.parent / prior if not tiny else root / "synthetic_previous"
         checks["w30_dev"] = r33.control_replay(rec, data["meld"], device, previous, training.build)
-        print("R33_W30_PREFLIGHT", json.dumps(checks["w30_dev"]), flush=True)
+        print(panel.upper() + "_W30_PREFLIGHT", json.dumps(checks["w30_dev"]), flush=True)
     check_bound_sources(rec)
     statefile, record, proof = files
     durable_json(record, rec)
@@ -173,7 +175,8 @@ def paired_check(mode, seed, result, baseline, checks, tiny):
 
 def batch(paths, statefile, rec, checks, state, device, inputs_for_training=None, pause=False):
     plan, tiny, results = r31.plan_of(rec), rec["synthetic"], {}
-    if ("r32" in rec or "r33" in rec) and not tiny:
+    expanded = "r33" in rec or "r34" in rec
+    if ("r32" in rec or expanded) and not tiny:
         require(checks.get("r31_w30") == plan["control_reference"], "missing R31 W30 controls")
     if "r31" in rec and not tiny:
         require(checks.get("r30_lr_low") == plan["control_reference"], "missing R30 lr_low controls")
@@ -183,7 +186,6 @@ def batch(paths, statefile, rec, checks, state, device, inputs_for_training=None
         data, opts = inputs_for_training
         streams = {s:initial_stream(data, opts, s) for s in rec["seed_list"]}
     jobs = screen_order(plan)
-    expanded = "r33" in rec
     phases = ("control", "screen", "confirm") if expanded else ("screen", "confirm")
     for phase in phases:
         if phase == "control":
@@ -194,7 +196,7 @@ def batch(paths, statefile, rec, checks, state, device, inputs_for_training=None
                 state["control_diagnostics"] = summary
                 durable_json(statefile, state)
             require(state.get("control_diagnostics") == summary, "W30 diagnostics changed")
-            print("R33_W30_VERIFIED", json.dumps(summary), flush=True)
+            print("R34_W30_VERIFIED" if "r34" in rec else "R33_W30_VERIFIED", json.dumps(summary), flush=True)
             jobs = [(m, s) for m, s in screen_order(plan) if m != "baseline"]
         if phase == "confirm":
             finalists = choose(plan, results)
@@ -297,6 +299,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("check-frozen","preflight","run","resume","status","collect"))
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--r34", action="store_true", help="MELD W30 generalization trials")
     group.add_argument("--r33", action="store_true", help="MELD neutral and visibility controls")
     group.add_argument("--r32", action="store_true", help="W30 refinement")
     group.add_argument("--r31", action="store_true", help="isolated lr_low and four MELD variants")

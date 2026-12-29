@@ -18,7 +18,7 @@ from scripts.runtime.multidag_cl_role_history.evidence import bound_inventory, c
 from scripts.runtime.multidag_cl_seed_study.spec import SEEDS
 from scripts.runtime.multidag_cl_supplement import inputs, replay
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
-from . import r31, r32, r33, training
+from . import r31, r32, r33, r34, r34_ema, training
 
 BASE = "5b5b7f07d5ea78eab8b8db60f73914d4971c1f2c"
 BRANCH = "feat/multidag-meld-r30"
@@ -53,19 +53,21 @@ def guard(head):
     prefixes = ("scripts/runtime/multidag_cl_meld_tuning/", "tests/models/multidag_cl/meld_tuning/")
     prefixes += ("scripts/runtime/multidag_cl_r37/", "tests/models/multidag_cl/r37/")
     allowed = {CONFIG, ENTRY, RUNNER, r31.CONFIG, r31.ENTRY, r32.CONFIG, r32.ENTRY,
-               r33.CONFIG, r33.ENTRY, R37_CONFIG, R37_RUNNER}
+               r33.CONFIG, r33.ENTRY, r34.CONFIG, r34.ENTRY, R37_CONFIG, R37_RUNNER}
     require(additions and all(line.startswith("A\t") and (line[2:] in allowed or line[2:].startswith(prefixes))
                               for line in additions), "unexpected changes from baseline")
     require(not git("status", "--porcelain=v1", "--untracked-files=normal") and git_head() == head,
             "R30 working tree changed")
 
 
-def recipe(tiny, *, local=False, refine=False, expand=False):
+def recipe(tiny, *, local=False, refine=False, expand=False, generalize=False):
     plan = json.loads((ROOT / CONFIG).read_bytes())
     require(mr.digest(plan) == PLAN_SHA and not plan["allow_combined_meld"] and plan["test"] == "HOLD"
             and plan["arms"]["baseline"] == training.BASELINE and
             sorted(plan["screen_seeds"] + plan["confirm_seeds"]) == list(SEEDS), "R30 plan drift")
-    require(sum((local, refine, expand)) <= 1, "choose just one experiment")
+    require(sum((local, refine, expand, generalize)) <= 1, "choose just one experiment")
+    if generalize:
+        return r34.recipe(plan, tiny)
     if expand:
         return r33.recipe(plan, tiny)
     if refine:
@@ -115,8 +117,8 @@ def stage():
     return frozen
 
 
-def prepare(tiny, root, projection_sha, *, local=False, refine=False, expand=False):
-    plan = recipe(tiny, local=local, refine=refine, expand=expand)
+def prepare(tiny, root, projection_sha, *, local=False, refine=False, expand=False, generalize=False):
+    plan = recipe(tiny, local=local, refine=refine, expand=expand, generalize=generalize)
     if not tiny:
         manifest = inside(ROOT / inputs.MELD_PROJECTION / "manifest.json", PARENT.parent)
         require(manifest.is_file() and manifest.stat().st_size <= 16384
@@ -135,10 +137,12 @@ def prepare(tiny, root, projection_sha, *, local=False, refine=False, expand=Fal
         extra.update((r32.CONFIG, r32.ENTRY))
     if expand:
         extra.update((r32.CONFIG, r33.CONFIG, r33.ENTRY))
-    if local or refine or expand:
+    if generalize:
+        extra.update((r32.CONFIG, r34.CONFIG, r34.ENTRY))
+    if local or refine or expand or generalize:
         extra.update((r31.CONFIG, r31.ENTRY))
         rec["meld_train_counts"] = r31.train_counts(data["meld"]["train"], rec["meld"], tiny)
-    rec["r33" if expand else "r32" if refine else "r31" if local else "r30"] = plan
+    rec["r34" if generalize else "r33" if expand else "r32" if refine else "r31" if local else "r30"] = plan
     paths = sorted(set(rec["sources"]) | extra)
     files, generated = bound_inventory(tiny, paths)
     parent = rec.pop("binding_sha256")
@@ -168,13 +172,19 @@ def probe(rec, data, device):
         arms = r31.plan_of(rec)["arms"]
         for mode in sorted(arms):
             model = training.build(rec, mode, rec["seed_list"][0]).train().to(device)
+            decay = arms[mode].get("ema")
+            ema = r34_ema.EMA(model, decay) if decay else None
             slots = [torch.zeros_like(p) for p in model.parameters() for _ in range(2)]
             loss = training.objective_for(rec, arms[mode], model, args, labels, 0)
             loss.backward()
             grads = [p.grad.detach().norm() for p in model.parameters() if p.grad is not None]
             require(grads and torch.isfinite(loss) and torch.isfinite(torch.stack(grads)).all(),
                     "synthetic shape probe failed: " + mode)
-            del loss, grads, slots, model
+            if ema is not None:
+                # Dry-run the shadow copy and averaging kernels, without any optimizer step.
+                ema.update(model)
+                ema.update(model)
+            del loss, grads, slots, model, ema
     peak = torch.cuda.max_memory_reserved(device) if gpu else 0
     require(rec["synthetic"] or (gpu and peak <= torch.cuda.get_device_properties(device).total_memory * .8),
             "memory budget exceeded")

@@ -1,0 +1,66 @@
+# R34: W30 initialization, optimizer and input features. No R33 switches.
+schema: meld_generalization_r34_v1
+control: R31_W30
+screen_seeds: [2026, 42, 100]
+confirm_seeds: [2024, 3407]
+promotion: ranked_with_single_factor_parents
+top_k: 12
+fits: 173
+updates: 114180
+defaults: {smooth: 0.0, ema: 0.0, confidence: 0.0, head: 0}
+ema_policy: copy_first_update_then_fixed_decay_evaluate_shadow_only
+singles:
+  # Main CE only. W30 weights apply to the entire smoothed target.
+  L01: {smooth: 0.01}
+  L03: {smooth: 0.03}
+  L05: {smooth: 0.05}
+  L08: {smooth: 0.08}
+  L12: {smooth: 0.12}
+  # Decay per optimizer update. No access to raw scores during selection.
+  E90: {ema: 0.90}
+  E95: {ema: 0.95}
+  E98: {ema: 0.98}
+  E99: {ema: 0.99}
+  E995: {ema: 0.995}
+  # Confidence penalty, classifier dropout and AdamW decay.
+  C01: {confidence: 0.01}
+  C03: {confidence: 0.03}
+  C05: {confidence: 0.05}
+  C10: {confidence: 0.10}
+  D25: {dropout: 0.25}
+  D35: {dropout: 0.35}
+  D45: {dropout: 0.45}
+  D55: {dropout: 0.55}
+  W01: {weight_decay: 0.01}
+  W05: {weight_decay: 0.05}
+  # Local classifier changes. Same tensors, dropout site and input features.
+  GELU: {head: 1}
+  SiLU: {head: 2}
+  Skip: {head: 3}
+  Norm: {head: 4}
+# Each pair has two independent single-factor trials in this same panel.
+combinations:
+  - L03_E95
+  - L03_E99
+  - L05_E98
+  - L08_E95
+  - L05_D35
+  - L05_D45
+  - L03_W05
+  - C03_E95
+  - C05_E98
+  - C03_D45
+  - D35_E98
+  - D45_E98
+  - GELU_L03
+  - GELU_E98
+  - GELU_D45
+  - SiLU_L03
+  - SiLU_E98
+  - SiLU_D45
+  - Skip_L03
+  - Skip_E98
+  - Skip_D45
+  - Norm_L03
+  - Norm_E98
+  - Norm_D45

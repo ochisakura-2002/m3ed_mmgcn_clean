@@ -62,7 +62,7 @@ def objective(model, args, labels, index, beta, counts):
     return weighted_main(model, args, labels, index, beta, counts)
 
 
-def weighted_main(model, args, labels, index, beta, counts, *, extra_term=None):
+def weighted_main(model, args, labels, index, beta, counts, *, extra_term=None, main_term=None):
     """Shared weighted objective with an optional training loss on each valid view."""
     if (not isinstance(counts, (tuple, list)) or len(counts) != 7
             or any(type(n) is not int or n < 0 for n in counts) or not sum(counts)):
@@ -79,7 +79,10 @@ def weighted_main(model, args, labels, index, beta, counts, *, extra_term=None):
     def term(out):
         logits = out["logits"]
         # Mean reduction for class-index targets divides by sum(weight[labels[mask]]).
-        ce = F.cross_entropy(logits[mask], labels[mask], weight=weight)
+        if main_term is None:
+            ce = F.cross_entropy(logits[mask], labels[mask], weight=weight)
+        else:
+            ce = main_term(logits[mask], labels[mask], weight)
         text = F.cross_entropy(out["text_logits"][mask], labels[mask])
         extra = (F.cross_entropy(out["av_logits"][av], labels[av]) if av.any()
                  else 0 * out["av_logits"].sum())

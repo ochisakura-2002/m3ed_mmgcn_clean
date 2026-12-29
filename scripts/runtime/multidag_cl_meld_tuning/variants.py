@@ -62,8 +62,8 @@ def objective(model, args, labels, index, beta, counts):
     return weighted_main(model, args, labels, index, beta, counts)
 
 
-def weighted_main(model, args, labels, index, beta, counts):
-    """Shared computation for the registered R31 and R32 weighted losses."""
+def weighted_main(model, args, labels, index, beta, counts, *, extra_term=None):
+    """Shared weighted objective with an optional training loss on each valid view."""
     if (not isinstance(counts, (tuple, list)) or len(counts) != 7
             or any(type(n) is not int or n < 0 for n in counts) or not sum(counts)):
         raise ValueError("expected seven nonnegative Train class counts with positive total")
@@ -84,6 +84,7 @@ def weighted_main(model, args, labels, index, beta, counts):
         extra = (F.cross_entropy(out["av_logits"][av], labels[av]) if av.any()
                  else 0 * out["av_logits"].sum())
         base = ce + bridge.PLAN["meld"]["auxiliary_weight"] * (text + extra)
-        return bridge.base.augmented("delta", out, logits, labels, mask, index, base, ce)[0]
+        loss = bridge.base.augmented("delta", out, logits, labels, mask, index, base, ce)[0]
+        return loss if extra_term is None else loss + extra_term(logits[mask], labels[mask])
 
     return 0.5 * (term(first) + term(second))

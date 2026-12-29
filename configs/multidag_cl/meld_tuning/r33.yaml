@@ -1,0 +1,31 @@
+# Inherit the R31 W30 control, R32's five reference hashes and the R30 budget per fit.
+schema: meld_neutral_visibility_r33_v1
+control: R31_W30
+top_k: 9
+fits: 88
+updates: 58080
+promotion: ranked_with_single_factor_parents
+# Neutral vs all six other classes. balance=1 uses Train-only inverse binary counts.
+defaults: {neutral_aux: 0.0, balance: 0, v_single: 1.0, v_none: 1.0, v_both: 1.0}
+neutral:
+  N05: {neutral_aux: 0.05}
+  N10: {neutral_aux: 0.10}
+  N20: {neutral_aux: 0.20}
+  N40: {neutral_aux: 0.40}
+  N80: {neutral_aux: 0.80}
+  B10: {neutral_aux: 0.10, balance: 1}
+  B20: {neutral_aux: 0.20, balance: 1}
+  B40: {neutral_aux: 0.40, balance: 1}
+# Multiply the full post-tanh change by the visual availability of a same-speaker pair.
+visibility:
+  S00: {v_single: 0.0}
+  S50: {v_single: 0.5}
+  M00: {v_single: 0.0, v_none: 0.0}
+  M50: {v_single: 0.5, v_none: 0.5}
+  D50: {v_none: 0.5}
+  F75: {v_both: 0.75}
+  F125: {v_both: 1.25}
+  F150: {v_both: 1.5}
+# Full product of the named single interventions. No fitting to Dev errors.
+cross_neutral: [N10, N40, B20]
+cross_visibility: [S50, M00, M50, F125]

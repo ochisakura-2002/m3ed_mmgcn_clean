@@ -10,7 +10,7 @@ from scripts.runtime.multidag_cl_parallel_study.meld_data import LABELS
 from scripts.runtime.multidag_cl_parallel_study.meld_runtime import selection
 from scripts.runtime.multidag_cl_r3_screen.evidence import require
 from scripts.runtime.multidag_cl_supplement import bundle
-from . import r31
+from . import r31, r33, r33_diagnostics
 
 RATES = bundle.METRICS
 CLASS_RATES = ("precision", "recall", "f1")
@@ -172,6 +172,11 @@ def collect(target, rec, checks, state, results):
                   pairs=pairs, summary=summary, paired_summary=contrasts, class_pairs=class_pairs,
                   class_summary=class_summary, class_contrasts=class_contrasts)
     files = {k+".csv": _csv(v) for k, v in tables.items()}
+    if "r33" in rec:
+        diagnostics = r33_diagnostics.tables(None, info, results)
+        files.update({k: _csv(v) for k, v in diagnostics.items()})
+        files["w30_diagnostics.json"] = bundle.as_json(state["control_diagnostics"])
+        files["factor_contrasts.csv"] = _csv(r33.contrasts(plan, panels, rows, RATES))
     files["plan.json"] = bundle.as_json(plan)
     files["sources.json"] = bundle.as_json(rec["sources"])
     files["preflight.json"] = bundle.as_json(checks)
@@ -180,7 +185,7 @@ def collect(target, rec, checks, state, results):
     require(counts["fits"] == plan["fits"] and counts["updates"] == plan["updates"],
             "run or update budget differs from plan")
     files["report.json"] = bundle.as_json(dict(
-        schema="r32_meld_dev_v1" if "r32" in rec else "r31_meld_dev_v1" if "r31" in rec else "r30_meld_dev_v1",
+        schema=next(k for k in ("r30", "r31", "r32", "r33") if k in rec) + "_meld_dev_v1",
         hold=rec["hold"], head=rec["head"], binding=rec["binding_sha256"],
         inputs=rec["supplement_inputs"], sample_counts=info["counts"], batch_size=info["batch_size"],
         counts=counts, finalists=finalists, exploratory=True, plan_sha256=sha256(files["plan.json"]).hexdigest(),
@@ -210,5 +215,18 @@ def collect(target, rec, checks, state, results):
             "R32 baseline = R31 W30 retrained per seed. No change to ordinary Dev CE.\n"
             "Main loss weights use Train counts to the power minus beta. delay means unweighted initial epochs.\n"
             "late_beta begins at E9. mix is the additive fraction for visible TA and TV interactions.\n"
+        ).encode()
+    if "r33" in rec:
+        files["readme.txt"] += (
+            "R33 fits W30 first for all seeds. R32 checkpoints, when available, are replayed before training.\n"
+            "neutral_aux scales a grouped CE per view: neutral versus logsumexp of the other six logits.\n"
+            "balance=1 uses inverse Train binary counts. Dev loss remains ordinary seven-class CE.\n"
+            "v_single, v_none and v_both scale the whole post-tanh change for the latest same-speaker pair\n"
+            "with one, neither or both visual features available. Unchanged inference factor 0.5.\n"
+            "Screen order: highest mean selected W-F1, lowest mean selected CE, then name. Admit each\n"
+            "ranked candidate with any missing single-factor parents if they fit in the remaining slots.\n"
+            "factor_contrasts.csv: interaction = joint - neutral only - visibility only + W30.\n"
+            "Differences are paired means in percentage points within each panel, after Dev selection.\n"
+            + r33_diagnostics.NOTES
         ).encode()
     return bundle.seal(target, files)

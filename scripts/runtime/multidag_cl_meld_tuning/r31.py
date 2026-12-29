@@ -11,7 +11,7 @@ PLAN_SHA = "cb66f2e35cc4b69d82a79b44731bd6a9d7b14130a93020a7d43a80b27a111a8e"
 
 
 def plan_of(rec):
-    keys = [k for k in ("r30", "r31", "r32") if k in rec]
+    keys = [k for k in ("r30", "r31", "r32", "r33") if k in rec]
     require(len(keys) == 1, "expected exactly one MELD plan")
     return rec[keys[0]]
 

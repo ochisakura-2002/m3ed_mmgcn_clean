@@ -18,7 +18,7 @@ from scripts.runtime.multidag_cl_role_history.evidence import bound_inventory, c
 from scripts.runtime.multidag_cl_seed_study.spec import SEEDS
 from scripts.runtime.multidag_cl_supplement import inputs, replay
 from scripts.runtime.multidag_cl_ta_v0.formal import sha256_file
-from . import r31, r32, training
+from . import r31, r32, r33, training
 
 BASE = "5b5b7f07d5ea78eab8b8db60f73914d4971c1f2c"
 BRANCH = "feat/multidag-meld-r30"
@@ -52,19 +52,22 @@ def guard(head):
     additions = git("diff", "--name-status", BASE, head).decode().splitlines()
     prefixes = ("scripts/runtime/multidag_cl_meld_tuning/", "tests/models/multidag_cl/meld_tuning/")
     prefixes += ("scripts/runtime/multidag_cl_r37/", "tests/models/multidag_cl/r37/")
-    allowed = {CONFIG, ENTRY, RUNNER, r31.CONFIG, r31.ENTRY, r32.CONFIG, r32.ENTRY, R37_CONFIG, R37_RUNNER}
+    allowed = {CONFIG, ENTRY, RUNNER, r31.CONFIG, r31.ENTRY, r32.CONFIG, r32.ENTRY,
+               r33.CONFIG, r33.ENTRY, R37_CONFIG, R37_RUNNER}
     require(additions and all(line.startswith("A\t") and (line[2:] in allowed or line[2:].startswith(prefixes))
                               for line in additions), "unexpected changes from baseline")
     require(not git("status", "--porcelain=v1", "--untracked-files=normal") and git_head() == head,
             "R30 working tree changed")
 
 
-def recipe(tiny, *, local=False, refine=False):
+def recipe(tiny, *, local=False, refine=False, expand=False):
     plan = json.loads((ROOT / CONFIG).read_bytes())
     require(mr.digest(plan) == PLAN_SHA and not plan["allow_combined_meld"] and plan["test"] == "HOLD"
             and plan["arms"]["baseline"] == training.BASELINE and
             sorted(plan["screen_seeds"] + plan["confirm_seeds"]) == list(SEEDS), "R30 plan drift")
-    require(not (refine and local), "choose just one experiment")
+    require(sum((local, refine, expand)) <= 1, "choose just one experiment")
+    if expand:
+        return r33.recipe(plan, tiny)
     if refine:
         return r32.recipe(plan, tiny)
     if local:
@@ -112,8 +115,8 @@ def stage():
     return frozen
 
 
-def prepare(tiny, root, projection_sha, *, local=False, refine=False):
-    plan = recipe(tiny, local=local, refine=refine)
+def prepare(tiny, root, projection_sha, *, local=False, refine=False, expand=False):
+    plan = recipe(tiny, local=local, refine=refine, expand=expand)
     if not tiny:
         manifest = inside(ROOT / inputs.MELD_PROJECTION / "manifest.json", PARENT.parent)
         require(manifest.is_file() and manifest.stat().st_size <= 16384
@@ -130,10 +133,12 @@ def prepare(tiny, root, projection_sha, *, local=False, refine=False):
     extra = {CONFIG, ENTRY, RUNNER, freeze.CONFIG}
     if refine:
         extra.update((r32.CONFIG, r32.ENTRY))
-    if local or refine:
+    if expand:
+        extra.update((r32.CONFIG, r33.CONFIG, r33.ENTRY))
+    if local or refine or expand:
         extra.update((r31.CONFIG, r31.ENTRY))
         rec["meld_train_counts"] = r31.train_counts(data["meld"]["train"], rec["meld"], tiny)
-    rec["r32" if refine else "r31" if local else "r30"] = plan
+    rec["r33" if expand else "r32" if refine else "r31" if local else "r30"] = plan
     paths = sorted(set(rec["sources"]) | extra)
     files, generated = bound_inventory(tiny, paths)
     parent = rec.pop("binding_sha256")

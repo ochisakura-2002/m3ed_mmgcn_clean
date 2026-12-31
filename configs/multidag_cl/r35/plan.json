@@ -1,0 +1,61 @@
+{
+  "schema": "r35_meld_text_v1",
+  "scope": "MELD Train/Dev only",
+  "test": "HOLD",
+  "train": [
+    1038,
+    9989
+  ],
+  "dev": [
+    114,
+    1109
+  ],
+  "seeds": [
+    42,
+    100,
+    2024,
+    2026,
+    3407
+  ],
+  "modes": [
+    "current",
+    "prefix",
+    "focus"
+  ],
+  "source": "FacebookAI/roberta-base@e2da8e2f811d1448a5b465c236feacd80ffbac7b",
+  "optimizer": "AdamW",
+  "encoder_lr": 0.00002,
+  "head_lr": 0.00005,
+  "weight_decay": 0.01,
+  "warmup": 0.1,
+  "schedule": "linear",
+  "clip": 1,
+  "dtype": "float32",
+  "micro": 4,
+  "batch": 16,
+  "tokens": 128,
+  "epochs": 5,
+  "updates_per_epoch": 625,
+  "updates": 46875,
+  "fits": 15,
+  "current": "current utterance only",
+  "prefix": "up to three previous turns with speaker cues",
+  "focus": "up to six previous turns, prioritize last same speaker, mark speaker relation and target; weighted CE train count ^ -0.15",
+  "selection": [
+    "max_dev_weighted_f1",
+    "min_dev_cross_entropy",
+    "earliest"
+  ],
+  "reference": "original MELD shared R19, including R16 seed 2026",
+  "primary": "text75_shared25",
+  "primary_weights": {
+    "shared": 0.25,
+    "current": 0.25,
+    "prefix": 0.25,
+    "focus": 0.25
+  },
+  "objectives_wf1_pct": [
+    64,
+    68
+  ]
+}

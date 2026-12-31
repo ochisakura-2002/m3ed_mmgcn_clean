@@ -1,0 +1,96 @@
+{
+  "schema": "r42_dev_np_v1",
+  "test": "HOLD",
+  "allow_combined_meld": false,
+  "loss": "no_prototype",
+  "train_views": 2,
+  "auxiliary": [
+    "text",
+    "audio_visual"
+  ],
+  "inference_strength": 0.5,
+  "seeds": [
+    42,
+    100,
+    2024,
+    2026,
+    3407
+  ],
+  "tasks": {
+    "I1S": [
+      "iemocap",
+      "no_prototype"
+    ],
+    "I1M": [
+      "iemocap",
+      "np_adjacent_matched"
+    ],
+    "M1": [
+      "meld",
+      "np_adjacent_matched"
+    ],
+    "M2": [
+      "meld",
+      "np_adjacent"
+    ],
+    "M3": [
+      "meld",
+      "np_no_change"
+    ]
+  },
+  "iemocap": {
+    "split": "exclude_train_ses04_v1",
+    "train": [
+      90,
+      4298
+    ],
+    "excluded": [
+      10,
+      532
+    ],
+    "dev": [
+      20,
+      980
+    ],
+    "batch_size": 16,
+    "epochs": 30,
+    "steps": 6,
+    "selection": "fixed_last",
+    "sampler": "torch.randperm(seed+10000+epoch)"
+  },
+  "meld": {
+    "split": "r29_train_dev_v1",
+    "train": [
+      1038,
+      9989
+    ],
+    "dev": [
+      114,
+      1109
+    ],
+    "batch_size": 32,
+    "epochs": 20,
+    "steps": 33,
+    "selection": [
+      "max_dev_weighted_f1",
+      "min_dev_cross_entropy",
+      "earliest"
+    ],
+    "reuse": "no_prototype",
+    "selected": [
+      19,
+      16,
+      18,
+      17,
+      20
+    ]
+  },
+  "fits": 25,
+  "epochs": 600,
+  "updates": 11700,
+  "bootstrap": {
+    "draws": 20000,
+    "seed": 37001,
+    "unit": "joint_dialogues_and_seeds"
+  }
+}

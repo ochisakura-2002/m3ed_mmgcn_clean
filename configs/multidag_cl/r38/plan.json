@@ -1,0 +1,192 @@
+{
+  "schema": "r38_meld_paired_v1",
+  "scope": "MELD Train/Dev only",
+  "test": "HOLD",
+  "train": [
+    1038,
+    9989
+  ],
+  "dev": [
+    114,
+    1109
+  ],
+  "seeds": [
+    42,
+    100,
+    2024,
+    2026,
+    3407
+  ],
+  "stages": [
+    "history",
+    "zero",
+    "enhanced"
+  ],
+  "r35_head": "392c55e1516d1dab88111227b2ab1b2b9bf808fb",
+  "r35_sha256": "bd7e7193a386cf899f21ff58bba6d45e51037dc7af71ad41be096c668bba5c76",
+  "controls": [
+    "b_long",
+    "b_dual",
+    "mix_a"
+  ],
+  "fusion_updates": 0,
+  "reference": "b_long",
+  "modes": [
+    "target_first",
+    "wide256",
+    "surprise_aux"
+  ],
+  "speaker_relation_and_target_cues": true,
+  "source": "FacebookAI/roberta-base@e2da8e2f811d1448a5b465c236feacd80ffbac7b",
+  "optimizer": "AdamW",
+  "encoder_lr": 2e-05,
+  "head_lr": 5e-05,
+  "weight_decay": 0.01,
+  "warmup": 0.1,
+  "schedule": "linear",
+  "clip": 1,
+  "dtype": "float32",
+  "micro": 4,
+  "batch": 16,
+  "epochs": 5,
+  "updates_per_epoch": 625,
+  "updates": 46875,
+  "fits": 15,
+  "selection": [
+    "max_dev_weighted_f1",
+    "min_dev_cross_entropy",
+    "earliest"
+  ],
+  "sensitivity": "fixed last epoch of each text branch, original shared held fixed",
+  "objectives_wf1_pct": [
+    64,
+    65,
+    66,
+    68
+  ],
+  "labels": [
+    "neutral",
+    "surprise",
+    "fear",
+    "sadness",
+    "joy",
+    "disgust",
+    "anger"
+  ],
+  "r36_head": "ff8a0b065d1667dddaa695598b49215aa50f261d",
+  "r36_sha256": "a0d92d6aff7ab766ce4180647de62c666c6ac69e04dfa6b3cb3bfb1b81c91076",
+  "r37_head": "5460cb821d1b81bdd1c0c125dee79480e6af04f8",
+  "r37_sha256": "3322591fde436b9d235b84816d7a4db0b1d45851fac96a3a8152de272641e38b",
+  "secondary": "b_dual",
+  "surprise_reference": "mix_a",
+  "endpoints": [
+    "best",
+    "last"
+  ],
+  "history": [
+    "b_long",
+    "b_dual",
+    "mix_a",
+    "current",
+    "prefix",
+    "focus",
+    "long192",
+    "shared",
+    "mix_b",
+    "a_long"
+  ],
+  "zero": [
+    "dual_rescue",
+    "local_vote",
+    "log_text"
+  ],
+  "enhanced": [
+    "target_first",
+    "wide256",
+    "surprise_aux",
+    "swap_target_first",
+    "swap_wide256",
+    "swap_surprise_aux",
+    "pair_target_first",
+    "pair_wide256",
+    "pair_surprise_aux",
+    "multi",
+    "multi_safe"
+  ],
+  "primary_endpoint": "best",
+  "primary_candidate": "multi_safe",
+  "primary_metric": "Mean of five paired MELD Dev weighted F1 percentages, sample SD across seeds",
+  "bootstrap": {
+    "seed": 37001,
+    "draws": 20000,
+    "unit": "crossed seed and dialogue"
+  },
+  "tokens": {
+    "target_first": 192,
+    "wide256": 256,
+    "surprise_aux": 192
+  },
+  "token_sha256": {
+    "target_first": [
+      "10e595fedb0531eb6240aebb095624374ad91920ed546bacdc7690905db230ed",
+      "ee8c25e94fd2cbae7615d37690946000508e38e229869d5672408aa242e2a533"
+    ],
+    "wide256": [
+      "131095028e5176ef87f5e6b9431d0363ecf63396f6d63696bbe571ed19c3188e",
+      "63db308f0a0e84306aa608b3c094b1a9e24863b8edf197490affa5c1cd86c3b8"
+    ],
+    "surprise_aux": [
+      "d3002fb8cf6f14fa01c1506fe071cf001f16d5c612c0c3e0bd91612adc6b4302",
+      "85bc9e508acbc7caba9ca8c91a858128f78b45ab94986c41484a8d24bbe6040b"
+    ]
+  },
+  "class_power": -0.15,
+  "auxiliary_coefficient": 0.3,
+  "text_variants": {
+    "target_first": "long192 with target before same chronological history",
+    "wide256": "increase to 256 tokens and 12 previous turns, retain same-speaker priority",
+    "surprise_aux": "long192 weighted CE plus 0.30 times same-weighted surprise vs all binary CE"
+  },
+  "causal": "Current and earlier utterances only for new text inputs. Train and Dev never share history.",
+  "historical_probability_weights_pct": {
+    "a_long": [
+      10,
+      25,
+      0,
+      50,
+      15
+    ],
+    "b_long": [
+      0,
+      25,
+      0,
+      60,
+      15
+    ],
+    "b_dual": [
+      0,
+      25,
+      30,
+      30,
+      15
+    ]
+  },
+  "historical_order": [
+    "current",
+    "prefix",
+    "focus",
+    "long192",
+    "shared"
+  ],
+  "minimum_runner_up_ratio": 0.75,
+  "decision_rules": {
+    "dual_rescue": "If surprise is close second in b_long and both b_dual and mix_a vote surprise, use b_dual.",
+    "local_vote": "If current, prefix and focus agree on a close runner-up, use their mean in place of b_long.",
+    "log_text": "Normalized geometric mean of prefix:long192 at 25:60, then arithmetic 85:15 with shared.",
+    "swap": "Keep prefix 25, shared 15, replace long192 60 by the named text model.",
+    "pair": "Keep prefix 25, shared 15, long192 30 and the named text model 30.",
+    "multi": "Keep prefix 25, shared 15, long192 30, add 10 for each of the three new models.",
+    "multi_safe": "If surprise is close second in multi and b_dual and surprise_aux vote surprise, use b_dual."
+  },
+  "budget_note": "All 14 new options and both endpoints are exploratory. No re-ranking seeds or picking epochs across recipes."
+}

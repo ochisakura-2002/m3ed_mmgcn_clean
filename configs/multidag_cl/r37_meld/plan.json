@@ -1,0 +1,34 @@
+{
+  "schema": "r37_meld_dev_fusion_v1",
+  "scope": "MELD Dev exploration using saved scores only",
+  "test": "HOLD",
+  "dev": [114, 1109],
+  "labels": ["neutral", "surprise", "fear", "sadness", "joy", "disgust", "anger"],
+  "seeds": [42, 100, 2024, 2026, 3407],
+  "r35_head": "392c55e1516d1dab88111227b2ab1b2b9bf808fb",
+  "r35_sha256": "bd7e7193a386cf899f21ff58bba6d45e51037dc7af71ad41be096c668bba5c76",
+  "r36_head": "ff8a0b065d1667dddaa695598b49215aa50f261d",
+  "r36_sha256": "a0d92d6aff7ab766ce4180647de62c666c6ac69e04dfa6b3cb3bfb1b81c91076",
+  "fusion_input_order": ["current", "prefix", "focus", "long192", "shared"],
+  "control_weights_pct": {
+    "mix_a": [10, 25, 50, 0, 15],
+    "mix_b": [0, 25, 60, 0, 15],
+    "long192": [0, 0, 0, 100, 0]
+  },
+  "probability_weights_pct": {
+    "a_long": [10, 25, 0, 50, 15],
+    "b_long": [0, 25, 0, 60, 15],
+    "b_dual": [0, 25, 30, 30, 15]
+  },
+  "primary": "Paired mean Dev W-F1 difference from mix_a at best, by seed",
+  "own_recipe": {"a_long": "mix_a", "b_long": "mix_b", "b_dual": "mix_b"},
+  "endpoints": ["best", "last"],
+  "best": "Archived text selection per seed and branch by max Dev W-F1, min CE, earliest",
+  "last": "Fixed epoch 5 per text branch, shared unchanged at both endpoints",
+  "objectives_wf1_pct": [64, 68],
+  "fusion_combinations_both_endpoints": 30,
+  "control_matrices_both_endpoints": 30,
+  "fits": 0,
+  "updates": 0,
+  "forwards": 0
+}
